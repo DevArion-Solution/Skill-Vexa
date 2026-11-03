@@ -317,8 +317,8 @@ function ContactContent() {
       const result = await apiRequest("/api/contact", { method: "POST", body: JSON.stringify(form) });
       setForm({ name: "", email: "", subject: "", message: "" });
       setStatus({
-        state: "success",
-        message: result.message || "Your message has been received.",
+        state: result.notificationSent ? "success" : "warning",
+        message: result.message,
       });
     } catch (error) {
       setStatus({ state: "error", message: error.message || "Your message could not be sent. Please try again." });
@@ -338,7 +338,7 @@ function ContactContent() {
           </div>
           <label className="mt-5 block text-sm font-medium text-[#334155]">Subject <span className="font-normal text-[#64748B]">(optional)</span><input maxLength={180} value={form.subject} onChange={(event) => setForm({ ...form, subject: event.target.value })} className={fieldClass} /></label>
           <label className="mt-5 block text-sm font-medium text-[#334155]">Message<textarea required minLength={10} maxLength={10000} rows={6} value={form.message} onChange={(event) => setForm({ ...form, message: event.target.value })} className={`${fieldClass} resize-y`} /></label>
-          {status.message ? <p role={status.state === "error" ? "alert" : "status"} className={`mt-4 text-sm ${status.state === "error" ? "text-red-700" : "text-green-700"}`}>{status.message}</p> : null}
+          {status.message ? <p role={status.state === "error" || status.state === "warning" ? "alert" : "status"} className={`mt-4 text-sm ${status.state === "error" ? "text-red-700" : status.state === "warning" ? "text-amber-800" : "text-green-700"}`}>{status.message}</p> : null}
           <button type="submit" disabled={submitting} className="mt-6 inline-flex min-h-12 items-center gap-2 rounded-full bg-[#2563EB] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#1d4ed8] disabled:cursor-wait disabled:opacity-60">
             {submitting ? "Sending…" : "Send message"}<FiArrowRight />
           </button>

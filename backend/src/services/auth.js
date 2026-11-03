@@ -56,13 +56,30 @@ function publicUser(row) {
 
 export async function createUser({ name, email, password }) {
   const passwordHash = await bcrypt.hash(password, 12);
-  const result = await pool.query(
-    `INSERT INTO users (full_name, email, password_hash)
-     VALUES ($1, $2, $3)
-     RETURNING id, email, full_name, role, avatar_url, email_verified_at, created_at`,
-    [name, email, passwordHash],
-  );
-  return result.rows[0];
+  return inTransaction(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`skillvexa-signup:${email}`]);
+    const existing = await client.query(
+      `SELECT id, email, full_name, password_hash, role, avatar_url, email_verified_at, created_at
+       FROM users WHERE lower(email) = $1 FOR UPDATE`,
+      [email],
+    );
+    if (existing.rowCount) {
+      const user = existing.rows[0];
+      const passwordMatches = user.password_hash && await bcrypt.compare(password, user.password_hash);
+      if (user.email_verified_at || !passwordMatches) {
+        throw new HttpError(409, "An account with this email already exists. Log in or reset your password.", "ACCOUNT_EXISTS");
+      }
+      return user;
+    }
+
+    const result = await client.query(
+      `INSERT INTO users (full_name, email, password_hash)
+       VALUES ($1, $2, $3)
+       RETURNING id, email, full_name, role, avatar_url, email_verified_at, created_at`,
+      [name, email, passwordHash],
+    );
+    return result.rows[0];
+  });
 }
 
 export async function signInWithGoogle({ subject, email, name }) {
@@ -107,6 +124,11 @@ export async function signInWithGoogle({ subject, email, name }) {
 
 export async function createEmailVerification(user) {
   const token = randomBytes(32).toString("base64url");
+  await pool.query(
+    `UPDATE auth_tokens SET consumed_at = now()
+     WHERE user_id = $1 AND purpose = 'verify_email' AND consumed_at IS NULL`,
+    [user.id],
+  );
   await pool.query(
     `INSERT INTO auth_tokens(user_id, purpose, token_hash, expires_at)
      VALUES ($1, 'verify_email', $2, now() + interval '24 hours')`,

@@ -23,6 +23,12 @@ const configSchema = z.object({
   BREVO_SENDER_EMAIL: z.string().email().optional().or(z.literal("")).default(""),
   BREVO_SENDER_NAME: z.string().optional().default("SkillVexa"),
   BREVO_CONTACT_EMAIL: z.string().email().optional().or(z.literal("")).default(""),
+  FORMSPREE_ENDPOINT: z.string().url().refine((value) => {
+    const endpoint = new URL(value);
+    return endpoint.protocol === "https:" &&
+      endpoint.hostname === "formspree.io" &&
+      /^\/f\/[A-Za-z0-9-]+$/.test(endpoint.pathname);
+  }, "FORMSPREE_ENDPOINT must be an HTTPS Formspree form endpoint").optional().default(""),
   GOOGLE_CLIENT_ID: z.string().optional().default(""),
   GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
   GOOGLE_REDIRECT_URI: z.string().url().optional().or(z.literal("")).default(""),
@@ -32,9 +38,6 @@ const configSchema = z.object({
   STRIPE_PRICE_QUARTERLY: z.string().optional().default(""),
   STRIPE_PRICE_ANNUAL: z.string().optional().default(""),
   STRIPE_PRICE_LIFETIME: z.string().optional().default(""),
-  CLOUDINARY_CLOUD_NAME: z.string().optional().default(""),
-  CLOUDINARY_API_KEY: z.string().optional().default(""),
-  CLOUDINARY_API_SECRET: z.string().optional().default(""),
   CONTACT_FORM_RECIPIENT: z.string().email().optional().or(z.literal("")).default(""),
 });
 

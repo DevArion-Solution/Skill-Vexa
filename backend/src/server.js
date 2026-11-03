@@ -3,11 +3,11 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import { v2 as cloudinary } from "cloudinary";
 import { config } from "./config.js";
 import { inTransaction, pool } from "./db.js";
 import { asyncHandler, errorHandler, HttpError } from "./errors.js";
 import { adminUserUpdateSchema, billingPlanSchema, careerQuizSchema, changePasswordSchema, communityCommentSchema, communityPostSchema, communityReactionSchema, contactSchema, contentSchema, loginSchema, parseBody, resetPasswordSchema, resetRequestSchema, signupSchema, stateSchema } from "./validation.js";
+import { inspectMediaUpload } from "./services/media.js";
 import {
   clearSessionCookie,
   changePassword,
@@ -143,6 +143,59 @@ function uuidParam(value, label) {
   return value;
 }
 
+function readUpload(req, maxBytes) {
+  let fileName;
+  try {
+    fileName = decodeURIComponent(req.get("x-file-name") || "");
+  } catch {
+    throw new HttpError(400, "The uploaded file name is invalid.", "INVALID_FILE");
+  }
+  const buffer = req.body;
+  const mimeType = req.get("x-file-type") || "";
+  const metadata = inspectMediaUpload({ buffer, mimeType, fileName, maxBytes });
+  return { buffer, metadata };
+}
+
+async function storeMedia({ queryable = pool, ownerId, courseType = null, courseSlug = null, buffer, metadata }) {
+  const id = randomUUID();
+  const secureUrl = `/api/media/${id}`;
+  const result = await queryable.query(
+    `INSERT INTO media_assets(
+       id, owner_id, public_id, secure_url, resource_type, file_name,
+       mime_type, byte_size, sha256, content, course_type, course_slug
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     ON CONFLICT (course_type, course_slug, sha256)
+       WHERE course_type IS NOT NULL AND sha256 IS NOT NULL
+     DO UPDATE SET file_name = media_assets.file_name
+     RETURNING id, secure_url, file_name, mime_type, byte_size, resource_type, created_at`,
+    [
+      id,
+      ownerId,
+      id,
+      secureUrl,
+      metadata.resourceType,
+      metadata.fileName,
+      metadata.mimeType,
+      metadata.byteSize,
+      metadata.sha256,
+      buffer,
+      courseType,
+      courseSlug,
+    ],
+  );
+  const asset = result.rows[0];
+  return {
+    id: asset.id,
+    url: asset.secure_url,
+    fileName: asset.file_name,
+    mimeType: asset.mime_type,
+    byteSize: Number(asset.byte_size),
+    resourceType: asset.resource_type,
+    createdAt: asset.created_at,
+  };
+}
+
 app.get("/api/health", asyncHandler(async (_req, res) => {
   await pool.query("SELECT 1");
   res.json({ status: "ok", database: "connected" });
@@ -151,8 +204,19 @@ app.get("/api/health", asyncHandler(async (_req, res) => {
 app.post("/api/auth/signup", authLimit, asyncHandler(async (req, res) => {
   const body = parseBody(signupSchema, req.body);
   const user = await createUser(body);
-  await createEmailVerification(user);
-  res.status(201).json({ message: "Account created. Check your email for the verification link." });
+  try {
+    await createEmailVerification(user);
+    res.status(201).json({
+      message: "Account created. Check your email for the verification link.",
+      verificationEmailSent: true,
+    });
+  } catch (error) {
+    if (!["EMAIL_DELIVERY_FAILED", "EMAIL_NOT_CONFIGURED"].includes(error?.code)) throw error;
+    res.status(201).json({
+      message: "Your account was created, but we couldn't send the verification email. Try creating your account again later with the same details, or log in to resend the email.",
+      verificationEmailSent: false,
+    });
+  }
 }));
 
 app.post("/api/auth/login", authLimit, asyncHandler(async (req, res) => {
@@ -264,18 +328,18 @@ app.patch("/api/auth/profile", authenticate, asyncHandler(async (req, res) => {
   if (name.length < 2 || name.length > 100) throw new HttpError(400, "Name must be between 2 and 100 characters.", "VALIDATION_ERROR");
   const result = await pool.query(
     `UPDATE users SET full_name = $1, updated_at = now()
-     WHERE id = $2 RETURNING id, email, full_name, role, avatar_url, email_verified_at, created_at`,
+     WHERE id = $2 RETURNING id, email, full_name AS name, role, avatar_url, email_verified_at, created_at`,
     [name, req.user.id],
   );
   res.json({ user: result.rows[0] });
 }));
 
 app.post("/api/auth/avatar", authenticate, asyncHandler(async (req, res) => {
-  const publicId = typeof req.body?.publicId === "string" ? req.body.publicId : "";
+  const assetId = uuidParam(req.body?.assetId, "media asset id");
   const asset = await pool.query(
     `SELECT secure_url FROM media_assets
-     WHERE public_id = $1 AND owner_id = $2 AND resource_type = 'image'`,
-    [publicId, req.user.id],
+     WHERE id = $1 AND owner_id = $2 AND resource_type = 'image' AND content IS NOT NULL`,
+    [assetId, req.user.id],
   );
   if (!asset.rowCount) throw new HttpError(404, "Verified profile image not found.", "MEDIA_NOT_FOUND");
   const result = await pool.query(
@@ -299,7 +363,7 @@ app.patch("/api/auth/password", authenticate, asyncHandler(async (req, res) => {
 
 app.get("/api/content/:type", optionalAuthenticate, asyncHandler(async (req, res) => {
   const type = routeParam(req.params.type, "content type");
-  const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 1), 200);
+  const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 200, 1), 500);
   const search = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
   const canReadPremium = req.user?.role === "admin" ||
     (req.user ? await hasActivePaidSubscription(req.user.id) : false);
@@ -555,21 +619,63 @@ app.post("/api/contact", contactLimit, asyncHandler(async (req, res) => {
     [message.name, message.email, message.subject, message.message],
   );
   let notificationSent = false;
-  const recipient = config.CONTACT_FORM_RECIPIENT || config.BREVO_CONTACT_EMAIL;
-  if (recipient) {
+  let deliveryError = null;
+  const formspreeEndpoint = config.FORMSPREE_ENDPOINT;
+  const formspreeIsConfigured = formspreeEndpoint && !/your-form-id/i.test(formspreeEndpoint);
+  if (formspreeIsConfigured) {
     try {
-      await sendEmail({
-        to: recipient,
-        subject: `Contact form: ${message.subject || "New message"}`,
-        textContent: `From: ${message.name} <${message.email}>\n\n${message.message}`,
-        htmlContent: `<p>From: ${escapeHtml(message.name)} &lt;${escapeHtml(message.email)}&gt;</p><p>${escapeHtml(message.message).replace(/\n/g, "<br>")}</p>`,
+      const response = await fetch(formspreeEndpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({
+          name: message.name,
+          email: message.email,
+          _replyto: message.email,
+          _subject: message.subject || "New SkillVexa contact message",
+          message: message.message,
+        }),
       });
+      const responseBody = await response.text();
+      let formspreeResult = null;
+      try {
+        formspreeResult = JSON.parse(responseBody);
+      } catch {
+        formspreeResult = null;
+      }
+      if (!response.ok || formspreeResult?.ok !== true) {
+        throw new Error(`Formspree rejected the submission (HTTP ${response.status}).`);
+      }
       notificationSent = true;
     } catch (error) {
-      console.error("Contact message was stored but email notification failed", { id: result.rows[0].id, error });
+      deliveryError = "FORM_DELIVERY_FAILED";
+      console.error("Contact message was stored but Formspree delivery failed", { id: result.rows[0].id, error });
     }
+  } else {
+    const recipient = config.CONTACT_FORM_RECIPIENT || config.BREVO_CONTACT_EMAIL;
+    if (recipient) {
+      try {
+        await sendEmail({
+          to: recipient,
+          subject: `Contact form: ${message.subject || "New message"}`,
+          textContent: `From: ${message.name} <${message.email}>\n\n${message.message}`,
+          htmlContent: `<p>From: ${escapeHtml(message.name)} &lt;${escapeHtml(message.email)}&gt;</p><p>${escapeHtml(message.message).replace(/\n/g, "<br>")}</p>`,
+        });
+        notificationSent = true;
+      } catch (error) {
+        deliveryError = "FORM_DELIVERY_FAILED";
+        console.error("Contact message was stored but email notification failed", { id: result.rows[0].id, error });
+      }
+    }
+    if (!recipient) deliveryError = "FORM_DELIVERY_NOT_CONFIGURED";
   }
-  res.status(201).json({ message: "Your message has been received.", id: result.rows[0].id, notificationSent });
+  res.status(201).json({
+    message: notificationSent
+      ? "Your message was sent to our team."
+      : "Your message was saved, but email delivery could not be confirmed. Please email us directly if you need a response.",
+    id: result.rows[0].id,
+    notificationSent,
+    deliveryError,
+  });
 }));
 
 app.post("/api/career-quiz/submissions", contactLimit, asyncHandler(async (req, res) => {
@@ -583,56 +689,163 @@ app.post("/api/career-quiz/submissions", contactLimit, asyncHandler(async (req, 
   res.status(201).json({ id: result.rows[0].id, match: submission.match, createdAt: result.rows[0].created_at });
 }));
 
-app.post("/api/uploads/signature", authenticate, asyncHandler(async (req, res) => {
-  if (!config.CLOUDINARY_CLOUD_NAME || !config.CLOUDINARY_API_KEY || !config.CLOUDINARY_API_SECRET) {
-    throw new HttpError(503, "Media uploads are not configured.", "UPLOADS_NOT_CONFIGURED");
+app.post("/api/uploads/profile", authenticate, express.raw({ type: "application/octet-stream", limit: "5mb" }), asyncHandler(async (req, res) => {
+  const upload = readUpload(req, 5_000_000);
+  if (!upload.mimeType.startsWith("image/")) {
+    throw new HttpError(400, "Choose a JPG, PNG, or WebP profile image.", "INVALID_FILE");
   }
-  cloudinary.config({
-    cloud_name: config.CLOUDINARY_CLOUD_NAME,
-    api_key: config.CLOUDINARY_API_KEY,
-    api_secret: config.CLOUDINARY_API_SECRET,
-    secure: true,
+  const asset = await storeMedia({
+    ownerId: req.user.id,
+    buffer: upload.buffer,
+    metadata: upload.metadata,
   });
-  const timestamp = Math.floor(Date.now() / 1000);
-  const folder = `skillvexa/users/${req.user.id}`;
-  const allowedFormats = "jpg,jpeg,png,webp";
-  const maxFileSize = 5_000_000;
-  const signature = cloudinary.utils.api_sign_request({ folder, timestamp, allowed_formats: allowedFormats }, config.CLOUDINARY_API_SECRET);
-  res.json({ cloudName: config.CLOUDINARY_CLOUD_NAME, apiKey: config.CLOUDINARY_API_KEY, timestamp, folder, allowedFormats, maxFileSize, signature });
+  res.status(201).json({ asset });
 }));
 
-app.post("/api/uploads/complete", authenticate, asyncHandler(async (req, res) => {
-  if (!config.CLOUDINARY_CLOUD_NAME || !config.CLOUDINARY_API_KEY || !config.CLOUDINARY_API_SECRET) {
-    throw new HttpError(503, "Media uploads are not configured.", "UPLOADS_NOT_CONFIGURED");
+app.post("/api/admin/content/:type/:slug/media", authenticate, requireAdmin, express.raw({ type: "application/octet-stream", limit: "25mb" }), asyncHandler(async (req, res) => {
+  const type = routeParam(req.params.type, "content type");
+  const slug = req.params.slug;
+  if (!["course", "public-course"].includes(type)) {
+    throw new HttpError(400, "Media can only be attached to a course.", "INVALID_CONTENT_TYPE");
   }
-  const { publicId, secureUrl, resourceType = "image" } = req.body || {};
-  const expectedFolder = `skillvexa/users/${req.user.id}/`;
-  if (typeof publicId !== "string" || publicId.length > 300 || typeof secureUrl !== "string" ||
-      !secureUrl.startsWith(`https://res.cloudinary.com/${config.CLOUDINARY_CLOUD_NAME}/`) ||
-      !publicId.startsWith(expectedFolder) || resourceType !== "image") {
-    throw new HttpError(400, "Invalid uploaded media details.", "VALIDATION_ERROR");
-  }
-  cloudinary.config({
-    cloud_name: config.CLOUDINARY_CLOUD_NAME,
-    api_key: config.CLOUDINARY_API_KEY,
-    api_secret: config.CLOUDINARY_API_SECRET,
-    secure: true,
+  const upload = readUpload(req, 25_000_000);
+  const result = await inTransaction(async (client) => {
+    const course = await client.query(
+      "SELECT data FROM content_items WHERE content_type = $1 AND slug = $2 FOR UPDATE",
+      [type, slug],
+    );
+    if (!course.rowCount) throw new HttpError(404, "Course not found.", "NOT_FOUND");
+    const asset = await storeMedia({
+      queryable: client,
+      ownerId: req.user.id,
+      courseType: type,
+      courseSlug: slug,
+      buffer: upload.buffer,
+      metadata: upload.metadata,
+    });
+    const data = course.rows[0].data;
+    const materials = Array.isArray(data.materials) ? data.materials : [];
+    if (!materials.some((material) => material.url === asset.url)) {
+      materials.push(asset);
+    }
+    const updatedData = { ...data, materials };
+    if (req.get("x-set-course-image") === "true" && asset.resourceType === "image") {
+      updatedData.image = asset.url;
+    }
+    await client.query(
+      `UPDATE content_items SET data = $1::jsonb, updated_at = now()
+       WHERE content_type = $2 AND slug = $3`,
+      [JSON.stringify(updatedData), type, slug],
+    );
+    return { asset, data: updatedData };
   });
-  const remoteAsset = await cloudinary.api.resource(publicId, { resource_type: resourceType });
-  if (
-    remoteAsset.secure_url !== secureUrl ||
-    remoteAsset.folder !== `skillvexa/users/${req.user.id}` ||
-    !["jpg", "jpeg", "png", "webp"].includes(remoteAsset.format) ||
-    remoteAsset.bytes > 5_000_000
-  ) {
-    throw new HttpError(400, "Uploaded media could not be verified.", "INVALID_UPLOAD");
-  }
+  res.status(201).json(result);
+}));
+
+app.delete("/api/admin/content/:type/:slug/media/:id", authenticate, requireAdmin, asyncHandler(async (req, res) => {
+  const id = uuidParam(req.params.id, "media asset id");
+  const type = routeParam(req.params.type, "content type");
+  const slug = req.params.slug;
+  const updatedData = await inTransaction(async (client) => {
+    const asset = await client.query(
+      `SELECT secure_url FROM media_assets
+       WHERE id = $1 AND course_type = $2 AND course_slug = $3 AND content IS NOT NULL
+       FOR UPDATE`,
+      [id, type, slug],
+    );
+    if (!asset.rowCount) throw new HttpError(404, "Course media not found.", "MEDIA_NOT_FOUND");
+    const course = await client.query(
+      "SELECT data FROM content_items WHERE content_type = $1 AND slug = $2 FOR UPDATE",
+      [type, slug],
+    );
+    if (!course.rowCount) throw new HttpError(404, "Course not found.", "NOT_FOUND");
+    const url = asset.rows[0].secure_url;
+    const data = course.rows[0].data;
+    if (data.image === url || JSON.stringify(data).includes(url)) {
+      const materials = Array.isArray(data.materials)
+        ? data.materials.filter((material) => material.id !== id && material.url !== url)
+        : [];
+      const withoutMaterial = { ...data, materials };
+      if (withoutMaterial.image === url || JSON.stringify(withoutMaterial).includes(url)) {
+        throw new HttpError(409, "This file is still used by course content. Replace or remove those references first.", "MEDIA_IN_USE");
+      }
+      await client.query(
+        `UPDATE content_items SET data = $1::jsonb, updated_at = now()
+         WHERE content_type = $2 AND slug = $3`,
+        [JSON.stringify(withoutMaterial), type, slug],
+      );
+      const references = await client.query(
+        "SELECT 1 FROM content_items WHERE data::text LIKE '%' || $1 || '%' LIMIT 1",
+        [url],
+      );
+      if (references.rowCount) {
+        throw new HttpError(409, "This file is still referenced by another course.", "MEDIA_IN_USE");
+      }
+      await client.query("DELETE FROM media_assets WHERE id = $1", [id]);
+      return withoutMaterial;
+    }
+    await client.query("DELETE FROM media_assets WHERE id = $1", [id]);
+    return data;
+  });
+  res.json({ data: updatedData });
+}));
+
+app.get("/api/media/:id", optionalAuthenticate, asyncHandler(async (req, res) => {
+  const id = uuidParam(req.params.id, "media asset id");
   const result = await pool.query(
-    `INSERT INTO media_assets(owner_id, public_id, secure_url, resource_type)
-     VALUES ($1, $2, $3, $4) RETURNING id, public_id, secure_url, resource_type, created_at`,
-    [req.user.id, publicId, secureUrl, resourceType],
+    `SELECT m.secure_url, m.file_name, m.mime_type, m.byte_size, m.sha256, m.content,
+       (
+         m.owner_id = $2::uuid OR
+         EXISTS (SELECT 1 FROM users u WHERE u.avatar_url = m.secure_url) OR
+         EXISTS (
+           SELECT 1 FROM content_items c
+           WHERE c.published = true AND c.data::text LIKE '%' || m.secure_url || '%'
+         ) OR $3
+       ) AS can_read
+     FROM media_assets m
+     WHERE m.id = $1 AND m.content IS NOT NULL`,
+    [id, req.user?.id || null, req.user?.role === "admin"],
   );
-  res.status(201).json({ asset: result.rows[0] });
+  if (!result.rowCount || !result.rows[0].can_read) {
+    throw new HttpError(404, "Media not found.", "MEDIA_NOT_FOUND");
+  }
+
+  const asset = result.rows[0];
+  const size = Number(asset.byte_size);
+  const etag = `"${asset.sha256}"`;
+  res.setHeader("ETag", etag);
+  res.setHeader("Accept-Ranges", "bytes");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "private, max-age=0, must-revalidate");
+  if (req.get("if-none-match") === etag) return res.status(304).end();
+
+  const filename = encodeURIComponent(asset.file_name).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+  res.setHeader("Content-Type", asset.mime_type);
+  res.setHeader(
+    "Content-Disposition",
+    `${asset.mime_type.startsWith("image/") || asset.mime_type.startsWith("video/") ? "inline" : "attachment"}; filename*=UTF-8''${filename}`,
+  );
+
+  const range = req.get("range");
+  if (!range) {
+    res.setHeader("Content-Length", size);
+    return res.send(asset.content);
+  }
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (!match || (!match[1] && !match[2])) {
+    res.setHeader("Content-Range", `bytes */${size}`);
+    return res.status(416).end();
+  }
+  const start = match[1] ? Number(match[1]) : Math.max(size - Number(match[2]), 0);
+  const end = match[2] && match[1] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  if (start >= size || end < start) {
+    res.setHeader("Content-Range", `bytes */${size}`);
+    return res.status(416).end();
+  }
+  res.status(206);
+  res.setHeader("Content-Range", `bytes ${start}-${end}/${size}`);
+  res.setHeader("Content-Length", end - start + 1);
+  return res.send(asset.content.subarray(start, end + 1));
 }));
 
 app.get("/api/admin/content/:type", authenticate, requireAdmin, asyncHandler(async (req, res) => {
@@ -817,19 +1030,21 @@ function escapeHtml(value) {
   })[char]);
 }
 
-const server = app.listen(config.PORT, () => {
-  console.info(`SkillVexa API listening on port ${config.PORT}`);
-});
-
-async function shutdown(signal) {
-  console.info(`${signal} received; closing API server`);
-  server.close(async () => {
-    await pool.end();
-    process.exit(0);
+if (config.NODE_ENV !== "test") {
+  const server = app.listen(config.PORT, () => {
+    console.info(`SkillVexa API listening on port ${config.PORT}`);
   });
-}
 
-process.once("SIGINT", () => shutdown("SIGINT"));
-process.once("SIGTERM", () => shutdown("SIGTERM"));
+  async function shutdown(signal) {
+    console.info(`${signal} received; closing API server`);
+    server.close(async () => {
+      await pool.end();
+      process.exit(0);
+    });
+  }
+
+  process.once("SIGINT", () => shutdown("SIGINT"));
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+}
 
 export { app };
