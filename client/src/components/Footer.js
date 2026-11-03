@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useSiteHref } from "@/lib/adminSession";
+import { siteContactEmails, siteContactPhones } from "@/lib/siteContact";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
 
 const socialItems = [
@@ -27,6 +28,8 @@ function FooterLink({ href, children }) {
 export default function Footer() {
   const siteConfig = useSiteConfig();
   const siteHref = useSiteHref();
+  const contactEmails = siteContactEmails(siteConfig);
+  const contactPhones = siteContactPhones(siteConfig);
   return (
     <footer className="w-full bg-[#0F172A] text-white pt-[50px] pb-8 px-4 sm:px-6 lg:px-[50px]">
       <div className="max-w-[1340px] mx-auto">
@@ -96,22 +99,26 @@ export default function Footer() {
           <div className="flex flex-col gap-6">
             <h3 className="text-white text-lg leading-[27px] font-medium">Contact</h3>
             <ul className="space-y-3 text-base leading-6 text-[#B0B0B0]">
-              <li>
-                <a
-                  href={`tel:${siteConfig.phone}`}
-                  className="hover:text-[#F59E0B] transition-colors duration-200 inline-block hover:translate-x-1 transform transition-transform"
-                >
-                  {siteConfig.phone}
-                </a>
-              </li>
-              <li>
-                <a
-                  href={`mailto:${siteConfig.email}`}
-                  className="hover:text-[#F59E0B] transition-colors duration-200 inline-block hover:translate-x-1 transform transition-transform break-all"
-                >
-                  {siteConfig.email}
-                </a>
-              </li>
+              {contactPhones.map((phone) => (
+                <li key={phone}>
+                  <a
+                    href={`tel:${phone}`}
+                    className="hover:text-[#F59E0B] transition-colors duration-200 inline-block hover:translate-x-1 transform transition-transform"
+                  >
+                    {phone}
+                  </a>
+                </li>
+              ))}
+              {contactEmails.map((email) => (
+                <li key={email}>
+                  <a
+                    href={`mailto:${email}`}
+                    className="hover:text-[#F59E0B] transition-colors duration-200 inline-block hover:translate-x-1 transform transition-transform break-all"
+                  >
+                    {email}
+                  </a>
+                </li>
+              ))}
               <li>
                 <span className="leading-relaxed">{siteConfig.address}</span>
               </li>

@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FiCheck, FiChevronLeft, FiChevronRight, FiClock, FiFileText, FiFlag, FiX } from "react-icons/fi";
 import { Modal } from "@/components/dashboard/DashboardUI";
-import { getPracticeExam } from "@/config/AdminContent";
 import { useStoredValue } from "@/lib/useStoredValue";
 import { useApiContent } from "@/lib/useApiContent";
 
@@ -244,10 +243,18 @@ function ExamTaking({ exam, onFinish }) {
 export default function ExamRunner({ examId, mode = "take" }) {
   const router = useRouter();
   const { items: examGroups, loading: examsLoading, error: examsError } = useApiContent("exam");
-  const groupId = examId.split("--")[0];
+  const [groupId, number] = examId.split("--");
   const examGroup = examGroups.find((item) => item.id === groupId);
+  const examNumber = Number(number) || 1;
   const exam = examGroup
-    ? { ...getPracticeExam(examId, examGroup.questions || []), courseTitle: examGroup.course || examGroup.title || groupId }
+    ? {
+      ...examGroup.practiceExam,
+      id: examId,
+      title: `${examGroup.practiceExam?.title || "Practice Exam"}: ${examNumber}`,
+      durationSeconds: examGroup.practiceExam?.durationSeconds || 0,
+      questions: examGroup.questions || [],
+      courseTitle: examGroup.course || examGroup.title || groupId,
+    }
     : null;
   const [allResults, setAllResults] = useStoredValue("skillvexa-admin-exam-results", {});
   const results = allResults || {};

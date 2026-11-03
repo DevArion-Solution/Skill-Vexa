@@ -5,30 +5,23 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { FiArrowRight, FiCheck, FiChevronDown, FiShield } from "react-icons/fi";
 import { PageContainer } from "@/components/dashboard/DashboardShell";
-import { pricingFeatures, pricingOptions } from "@/config/AdminContent";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
 import { useApiConfig } from "@/lib/useApiContent";
 import { apiRequest } from "@/lib/api";
 
-const faqs = [
-  ["What is included with a SkillVexa plan?", "Plans unlock the learning library, practical projects, career tracks, exams, and career-preparation resources. Your selected plan and billing period are shown before you continue."],
-  ["Can I change my billing option later?", "Yes. You can choose a different plan or billing period whenever your learning needs change."],
-  ["What does the 30-day guarantee mean?", "If the plan is not a fit within the first 30 days, contact SkillVexa support to ask about the money-back guarantee."],
-  ["Will my annual price change next year?", "The annual price-lock guarantee keeps the renewal price consistent for eligible annual plans."],
-];
-
-function PricingContent({ dashboard }) {
+function PricingContent({ dashboard, requestedPlan }) {
   const router = useRouter();
   const siteConfig = useSiteConfig();
-  const { value: configuredOptions } = useApiConfig("pricingOptions", pricingOptions);
-  const { value: configuredFeatures } = useApiConfig("pricingFeatures", pricingFeatures);
-  const [option, setOption] = useState("annual");
+  const { value: configuredOptions, loading, error } = useApiConfig("pricingOptions", []);
+  const { value: configuredFeatures } = useApiConfig("pricingFeatures", []);
+  const { value: faqs } = useApiConfig("pricingFaqs", []);
+  const [option, setOption] = useState(requestedPlan || "annual");
   const [secondsLeft, setSecondsLeft] = useState(71 * 60 * 60);
   const [offerExpanded, setOfferExpanded] = useState(false);
   const [openFaq, setOpenFaq] = useState(null);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
-  const plan = configuredOptions.find((item) => item.id === option) || configuredOptions[2];
+  const plan = configuredOptions.find((item) => item.id === option) || configuredOptions[0];
   const pad = (value) => String(value).padStart(2, "0");
   const time = [
     [Math.floor(secondsLeft / 86400), "Days"],
@@ -39,14 +32,7 @@ function PricingContent({ dashboard }) {
 
   useEffect(() => {
     const timer = window.setInterval(() => setSecondsLeft((value) => Math.max(0, value - 1)), 1000);
-    const requestedPlan = new URLSearchParams(window.location.search).get("plan");
-    const selectionTimer = pricingOptions.some((item) => item.id === requestedPlan)
-      ? window.setTimeout(() => setOption(requestedPlan), 0)
-      : null;
-    return () => {
-      window.clearInterval(timer);
-      if (selectionTimer !== null) window.clearTimeout(selectionTimer);
-    };
+    return () => window.clearInterval(timer);
   }, []);
 
   async function beginCheckout() {
@@ -70,6 +56,10 @@ function PricingContent({ dashboard }) {
     } finally {
       setCheckoutBusy(false);
     }
+  }
+
+  if (!plan) {
+    return <p role={error ? "alert" : "status"} className="p-8 text-center text-sm text-[#748190]">{error || (loading ? "Loading plans…" : "No plans are currently available.")}</p>;
   }
 
   const page = (
@@ -139,6 +129,6 @@ function PricingContent({ dashboard }) {
   return dashboard ? <PageContainer className="!py-8">{page}</PageContainer> : <main className="bg-[linear-gradient(180deg,#F8FAFF_0%,#FFFFFF_340px)] px-4 py-10 sm:px-6 sm:py-14 lg:py-16"><div className="mx-auto max-w-[1200px]">{page}</div></main>;
 }
 
-export default function PricingExperience({ dashboard = false }) {
-  return <PricingContent dashboard={dashboard} />;
+export default function PricingExperience({ dashboard = false, requestedPlan }) {
+  return <PricingContent dashboard={dashboard} requestedPlan={requestedPlan} />;
 }

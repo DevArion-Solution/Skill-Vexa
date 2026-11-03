@@ -14,15 +14,9 @@ import {
   FiZap,
 } from "react-icons/fi";
 import { Modal, Toggle, TechIcon } from "@/components/dashboard/DashboardUI";
-import {
-  dailyGoals,
-  getTrackDetails,
-  onboardingExperience,
-  onboardingGoals,
-} from "@/config/AdminContent";
-import { dashboardTracks } from "@/config/DashboardData";
 import { useStoredValue } from "@/lib/useStoredValue";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
+import { useApiConfig, useApiContent } from "@/lib/useApiContent";
 
 /* ------------------------------ Daily goal ------------------------------ */
 
@@ -36,14 +30,16 @@ export function DailyGoalModal({ open, onClose }) {
 
 // Mounted only while the modal is open, so it always starts from the saved goal.
 function DailyGoalBody({ onClose }) {
+  const { value: dailyGoals } = useApiConfig("dailyGoals", []);
   const [savedGoal, setSavedGoal] = useStoredValue(
     "skillvexa-admin-daily-goal",
     null,
   );
   const [minutes, setMinutes] = useState(savedGoal?.minutes || 30);
   const [reminder, setReminder] = useState(Boolean(savedGoal?.reminder));
-  const goal =
-    dailyGoals.find((item) => item.minutes === minutes) || dailyGoals[0];
+  const goal = dailyGoals.find((item) => item.minutes === minutes) || dailyGoals[0];
+
+  if (!goal) return <p role="status" className="p-8 text-center text-sm text-[#748190]">Loading daily goals…</p>;
 
   return (
     <div className="px-6 pb-8 pt-10 sm:px-10">
@@ -151,6 +147,11 @@ function OptionCard({ selected, onClick, children, className = "" }) {
 
 export function LearningPathWizard({ open, onClose, onCreate }) {
   const siteConfig = useSiteConfig();
+  const { items: apiTracks } = useApiContent("career-track");
+  const { items: apiCourses } = useApiContent("course");
+  const { value: onboardingGoals } = useApiConfig("onboardingGoals", []);
+  const { value: onboardingExperience } = useApiConfig("onboardingExperience", []);
+  const { value: dailyGoals } = useApiConfig("dailyGoals", []);
   const [step, setStep] = useState(0);
   const [goal, setGoal] = useState(null);
   const [trackId, setTrackId] = useState(null);
@@ -158,7 +159,11 @@ export function LearningPathWizard({ open, onClose, onCreate }) {
   const [minutes, setMinutes] = useState(null);
   const [excluded, setExcluded] = useState([]);
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const track = trackId ? getTrackDetails(trackId) : null;
+  const selectedTrack = apiTracks.find((item) => item.id === trackId);
+  const trackCourses = Array.isArray(selectedTrack?.courses)
+    ? selectedTrack.courses.map((id) => apiCourses.find((course) => course.id === id)).filter(Boolean)
+    : [];
+  const track = selectedTrack ? { ...selectedTrack, courses: trackCourses } : null;
 
   const reset = () => {
     setStep(0);
@@ -209,7 +214,7 @@ export function LearningPathWizard({ open, onClose, onCreate }) {
       sub: "Let’s find the right path for you.",
       body: (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {dashboardTracks.map((item) => (
+          {apiTracks.map((item) => (
             <OptionCard
               key={item.id}
               selected={trackId === item.id}

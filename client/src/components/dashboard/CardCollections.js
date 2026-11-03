@@ -5,7 +5,6 @@ import { useState } from "react";
 import { FiGift, FiLock } from "react-icons/fi";
 import { PageContainer } from "@/components/dashboard/DashboardShell";
 import { DarkHero } from "@/components/dashboard/DashboardUI";
-import { cardCollections } from "@/config/AdminContent";
 import { useApiConfig } from "@/lib/useApiContent";
 
 function initials(name) {
@@ -19,7 +18,7 @@ function initials(name) {
 }
 
 export default function CardCollections() {
-  const { value: collections, loading, error } = useApiConfig("cardCollections", cardCollections);
+  const { value: collections, loading, error } = useApiConfig("cardCollections", []);
   const [tab, setTab] = useState("Collections");
   const [selectedId, setSelectedId] = useState(null);
   const collection = collections.find((item) => item.id === selectedId) || collections[0];
@@ -69,7 +68,7 @@ export default function CardCollections() {
             <div className="mt-8 grid gap-5 md:grid-cols-2">
               <div className="rounded-[12px] bg-white p-6 shadow-[0_4px_14px_rgba(15,23,42,0.08)]">
                 <p className="text-[14px] font-semibold text-[#545C69]">Collection progress</p>
-                <p className="mt-2 text-[30px] font-semibold text-[#0F172A]">0 <span className="text-[15px] font-medium text-[#748190]">/{collection.cards.length} cards acquired</span></p>
+                <p className="mt-2 text-[30px] font-semibold text-[#0F172A]">0 <span className="text-[15px] font-medium text-[#748190]">/{collection.cards?.length || 0} cards acquired</span></p>
                 <span className="mt-3 block h-2 overflow-hidden rounded-full bg-[#E5E7EB]"><span className="block h-full w-0 bg-[#2563EB]" /></span>
               </div>
               <div className="rounded-[12px] bg-white p-6 shadow-[0_4px_14px_rgba(15,23,42,0.08)]">
@@ -81,7 +80,7 @@ export default function CardCollections() {
             </div>
 
             <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-              {collection.cards.map((item) => (
+              {(collection.cards || []).map((item) => (
                 <article key={item.name} className="overflow-hidden rounded-[12px] bg-white shadow-[0_4px_14px_rgba(15,23,42,0.08)]">
                   <div className={`relative grid aspect-[4/5] place-items-center bg-gradient-to-br text-white ${collection.gradient} ${locked ? "grayscale" : ""}`}>
                     <span className="text-[48px] font-bold opacity-90">{initials(item.name)}</span>

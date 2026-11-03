@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
@@ -13,20 +12,12 @@ import {
   FiFileText,
   FiFolder,
   FiLock,
-  FiMaximize,
-  FiPause,
-  FiPlay,
   FiPlayCircle,
-  FiRotateCcw,
-  FiSettings,
-  FiVolume2,
 } from "react-icons/fi";
 import { TbPin } from "react-icons/tb";
 import { FocusTopBar } from "@/components/dashboard/DashboardShell";
-import { Toggle } from "@/components/dashboard/DashboardUI";
-import { getCourseCurriculum, practiceQuestions, sampleQuestions } from "@/config/AdminContent";
 import { useStoredValue } from "@/lib/useStoredValue";
-import { useApiContent } from "@/lib/useApiContent";
+import { useApiConfig, useApiContent } from "@/lib/useApiContent";
 
 function itemIcon(item) {
   if (item.type === "lesson") return <FiPlayCircle className="h-4 w-4" />;
@@ -34,46 +25,33 @@ function itemIcon(item) {
   return <FiFileText className="h-4 w-4" />;
 }
 
-function VideoStage({ course, item, autoplay, setAutoplay }) {
-  const [playing, setPlaying] = useState(false);
-  const duration = item.meta.replace("Lesson - ", "").replace(" min", "");
+function VideoStage({ course, item }) {
+  const video = course.materials?.find((material) =>
+    material.mimeType?.startsWith("video/") && (!material.itemId || material.itemId === item.id),
+  );
+  const src = item.videoUrl || video?.url;
   return (
-    <div className="relative aspect-video w-full overflow-hidden bg-[#0B1220]">
-      <Image src={course.image} alt="" fill loading="eager" sizes="(max-width: 1024px) 100vw, 60vw" className={`object-cover transition-opacity ${playing ? "opacity-20" : "opacity-45"}`} />
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center text-white">
-        <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-white/60">{course.title}</p>
-        <p className="max-w-[560px] text-[22px] font-semibold leading-tight sm:text-[26px]">{item.title}</p>
-        {playing ? (
-          <p className="text-[14px] text-white/70">Video lessons are coming soon to SkillVexa.</p>
-        ) : (
-          <button type="button" onClick={() => setPlaying(true)} aria-label="Play lesson" className="grid h-16 w-16 place-items-center rounded-full bg-[#2563EB] text-white shadow-[0_10px_30px_rgba(37,99,235,0.45)] transition-transform hover:scale-105">
-            <FiPlay className="ml-1 h-7 w-7" />
-          </button>
-        )}
-      </div>
-      <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(0deg,rgba(0,0,0,0.75),rgba(0,0,0,0))] px-4 pb-3 pt-8 text-white">
-        <div className="mb-2 h-1 overflow-hidden rounded-full bg-white/25"><span className="block h-full w-0 bg-[#2563EB]" /></div>
-        <div className="flex items-center gap-4 text-[13px]">
-          <button type="button" onClick={() => setPlaying((value) => !value)} aria-label={playing ? "Pause" : "Play"}>{playing ? <FiPause className="h-5 w-5" /> : <FiPlay className="h-5 w-5" />}</button>
-          <FiRotateCcw className="h-4 w-4 opacity-80" />
-          <span className="tabular-nums opacity-90">0:00/{duration}</span>
-          <span className="ml-auto inline-flex items-center gap-2">
-            <Toggle checked={autoplay} onChange={setAutoplay} label="Autoplay" /> Autoplay
-          </span>
-          <FiVolume2 className="h-4 w-4 opacity-80" />
-          <span className="opacity-90">1x</span>
-          <FiSettings className="h-4 w-4 opacity-80" />
-          <FiMaximize className="h-4 w-4 opacity-80" />
+    <div className="grid aspect-video w-full place-items-center overflow-hidden bg-[#0B1220]">
+      {src ? (
+        <video key={src} src={src} poster={course.image || undefined} controls preload="metadata" className="h-full w-full object-contain" />
+      ) : (
+        <div className="px-6 text-center text-white">
+          <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-white/60">{course.title}</p>
+          <p className="mt-3 text-[22px] font-semibold">{item.title}</p>
+          <p className="mt-2 text-[14px] text-white/70">A video lesson has not been uploaded for this lesson yet.</p>
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
-function ExerciseStage({ item }) {
-  const question = practiceQuestions[item.index % practiceQuestions.length];
+function ExerciseStage({ item, questions }) {
+  const question = questions.length ? questions[item.index % questions.length] : null;
   const [picked, setPicked] = useState(null);
   const [checked, setChecked] = useState(false);
+  if (!question) {
+    return <div className="grid min-h-[360px] place-items-center bg-white p-8 text-center text-sm text-[#748190]">No exercise questions are available for this course yet.</div>;
+  }
   return (
     <div className="min-h-[360px] bg-white p-6 sm:p-10">
       <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#748190]">{item.title} · {item.meta}</p>
@@ -197,13 +175,16 @@ export default function CoursePlayer({ courseId }) {
     [apiCourses, courseId],
   );
   const course = useMemo(
-    () => foundCourse || { id: courseId, title: "", duration: "0 hours", image: "/images/logo.svg" },
+    () => foundCourse || { id: courseId, title: "", duration: "0 hours", materials: [] },
     [courseId, foundCourse],
   );
-  const sections = useMemo(() => getCourseCurriculum(course), [course]);
+  const sections = useMemo(() => foundCourse?.curriculum || [], [foundCourse]);
   const items = useMemo(() => sections.flatMap((section) => section.items), [sections]);
+  const { value: practiceQuestions } = useApiConfig("practiceQuestions", []);
+  const { value: sampleQuestions } = useApiConfig("sampleQuestions", []);
   const lessons = items.filter((item) => item.type === "lesson");
-  const [currentId, setCurrentId] = useState(items[0].id);
+  const [currentId, setCurrentId] = useState(null);
+  const activeId = items.some((item) => item.id === currentId) ? currentId : items[0]?.id || null;
   const [progress, setProgress] = useStoredValue(`skillvexa-admin-course-${courseId}`, { completed: [], notes: [] });
   const completed = progress.completed || [];
   const notes = progress.notes || [];
@@ -211,18 +192,27 @@ export default function CoursePlayer({ courseId }) {
   const [panelTab, setPanelTab] = useState("Curriculum");
   const [bottomTab, setBottomTab] = useState("Resources");
   const [noteDraft, setNoteDraft] = useState(null);
-  const [autoplay, setAutoplay] = useState(false);
-  const currentIndex = items.findIndex((item) => item.id === currentId);
+  const currentIndex = items.findIndex((item) => item.id === activeId);
   const current = items[currentIndex];
   const practiceNumber = items.filter((item, index) => item.type === "practice" && index <= currentIndex).length;
   const lessonsDone = lessons.filter((item) => completed.includes(item.id)).length;
-  const relatedQuestions = sampleQuestions.filter((question) => question.course === course.title);
+  const materials = Array.isArray(course.materials) ? course.materials : [];
+  const currentMaterials = materials.filter((material) => !material.itemId || material.itemId === current?.id);
+  const relatedQuestions = Array.isArray(sampleQuestions)
+    ? sampleQuestions.filter((question) => question.course === course.title)
+    : [];
 
   if (!foundCourse && catalogLoading) {
     return <div role="status" className="grid min-h-screen place-items-center px-6 text-center text-sm text-[#748190]">Loading course...</div>;
   }
   if (!foundCourse) {
     return <div className="grid min-h-screen place-items-center px-6 text-center text-sm text-red-700">{catalogError || "This course is no longer available."}</div>;
+  }
+  if (!items.length) {
+    return <div className="grid min-h-screen place-items-center px-6 text-center text-sm text-[#748190]">This course does not have any learning content yet.</div>;
+  }
+  if (!current) {
+    return <div role="status" className="grid min-h-screen place-items-center px-6 text-center text-sm text-[#748190]">Loading course content...</div>;
   }
 
   const goNext = () => {
@@ -236,9 +226,9 @@ export default function CoursePlayer({ courseId }) {
       <div className="flex flex-col lg:flex-row">
         <main className="min-w-0 flex-1">
           {current.type === "lesson" ? (
-            <VideoStage key={current.id} course={course} item={current} autoplay={autoplay} setAutoplay={setAutoplay} />
+            <VideoStage key={current.id} course={course} item={current} />
           ) : current.type === "exercise" ? (
-            <ExerciseStage key={current.id} item={current} />
+            <ExerciseStage key={current.id} item={current} questions={Array.isArray(practiceQuestions) ? practiceQuestions : []} />
           ) : (
             <ExamStage item={current} courseId={courseId} number={practiceNumber} />
           )}
@@ -259,8 +249,19 @@ export default function CoursePlayer({ courseId }) {
 
             <div className="min-h-[120px] py-5">
               {bottomTab === "Resources" ? (
-                current.resources ? (
-                  <p className="inline-flex items-center gap-2.5 text-[15px] text-[#0F172A]"><FiFileText className="h-5 w-5 text-[#DC2626]" /> {course.title} - Course Notes.pdf</p>
+                currentMaterials.length ? (
+                  <ul className="space-y-3">
+                    {currentMaterials.map((material) => (
+                      <li key={material.id || material.url}>
+                        <a href={material.url} download={material.fileName} className="inline-flex items-center gap-2.5 text-[15px] text-[#0F172A] hover:text-[#2563EB]">
+                          <FiFileText className="h-5 w-5 text-[#DC2626]" /> {material.fileName}
+                          <FiDownload className="h-4 w-4" />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : current.resources ? (
+                  <p className="text-[14px] text-[#748190]">No course resources have been uploaded for this lesson yet.</p>
                 ) : (
                   <p className="text-[14px] text-[#748190]">There are no resources for this item.</p>
                 )
@@ -329,13 +330,13 @@ export default function CoursePlayer({ courseId }) {
                   {tab}
                 </button>
               ))}
-              <button type="button" className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] border border-[#545C69] px-3 text-[12px] text-[#0F172A]">
-                <FiDownload className="h-3.5 w-3.5" /> Download all resources
-              </button>
+              <span className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] border border-[#545C69] px-3 text-[12px] text-[#0F172A]">
+                <FiDownload className="h-3.5 w-3.5" /> {materials.length} course resources
+              </span>
             </div>
             <div className="flex-1 overflow-y-auto">
               {panelTab === "Curriculum" ? (
-                <CurriculumPanel sections={sections} currentId={currentId} completed={completed} onSelect={setCurrentId} />
+                <CurriculumPanel sections={sections} currentId={activeId} completed={completed} onSelect={setCurrentId} />
               ) : panelTab === "Q&A" ? (
                 <div className="p-5">
                   <Link href="/admin/qa-hub" className="inline-flex h-10 items-center rounded-[5px] bg-[#2563EB] px-5 text-[14px] font-semibold text-white">Ask a question</Link>
@@ -356,11 +357,9 @@ export default function CoursePlayer({ courseId }) {
                 <div className="space-y-4 p-5 text-[14px] leading-7 text-[#3D4653]">
                   <p className="font-semibold text-[#0F172A]">{current.title}</p>
                   {current.type === "lesson" ? (
-                    <>
-                      <p>Welcome back! In this lesson we look at {current.title.toLowerCase()} and why it matters for your work with data.</p>
-                      <p>We start with a simple definition, walk through a short example, and finish with the questions you should ask whenever you meet this topic in a real project.</p>
-                      <p>When you are ready, use the Next button to continue—or take notes along the way so you can revisit the key ideas later.</p>
-                    </>
+                    current.transcript
+                      ? <p className="whitespace-pre-wrap">{current.transcript}</p>
+                      : <p className="text-[#748190]">A transcript has not been added for this lesson yet.</p>
                   ) : (
                     <p className="text-[#748190]">Transcripts are available for video lessons only.</p>
                   )}

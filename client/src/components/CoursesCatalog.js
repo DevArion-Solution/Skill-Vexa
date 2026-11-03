@@ -89,7 +89,7 @@ export default function CoursesCatalog() {
       const matchesQuery =
         !q ||
         course.title.toLowerCase().includes(q) ||
-        course.description.toLowerCase().includes(q);
+        (course.description || "").toLowerCase().includes(q);
       const matchesTopic = !filters.topic || course.topic === filters.topic;
       const matchesTech =
         !filters.technology || course.technology === filters.technology;

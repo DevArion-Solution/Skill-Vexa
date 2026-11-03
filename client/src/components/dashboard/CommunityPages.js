@@ -6,7 +6,6 @@ import { FiAtSign, FiBookOpen, FiBookmark, FiEye, FiFilter, FiHash, FiHeart, FiM
 import { TbArrowsSort } from "react-icons/tb";
 import { PageContainer } from "@/components/dashboard/DashboardShell";
 import { Avatar, DarkHero, Modal, SearchInput } from "@/components/dashboard/DashboardUI";
-import { channelMessages, channels, newsfeedPosts, popularQuestions, sampleQuestions, topLearners } from "@/config/AdminContent";
 import { useStoredValue } from "@/lib/useStoredValue";
 import useCurrentUser from "@/lib/useCurrentUser";
 import { useApiConfig, useApiContent } from "@/lib/useApiContent";
@@ -65,8 +64,8 @@ function AskQuestionModal({ open, onClose, onSubmit, courseRecords }) {
 const sortOptions = ["Newest", "Most viewed", "Unanswered"];
 
 export function QaHubPage() {
-  const { value: questions } = useApiConfig("sampleQuestions", sampleQuestions);
-  const { value: popular } = useApiConfig("popularQuestions", popularQuestions);
+  const { value: questions } = useApiConfig("sampleQuestions", []);
+  const { value: popular } = useApiConfig("popularQuestions", []);
   const { items: courseRecords } = useApiContent("course");
   const [query, setQuery] = useState("");
   const [askOpen, setAskOpen] = useState(false);
@@ -245,7 +244,7 @@ function ChannelsSidebar({ joined, activeId }) {
 }
 
 export function ChannelsPage() {
-  const { value: channelList } = useApiConfig("channels", channels);
+  const { value: channelList } = useApiConfig("channels", []);
   const [joined, setJoined] = useJoinedChannels(channelList);
   const [query, setQuery] = useState("");
   const [onlyJoined, setOnlyJoined] = useState(false);
@@ -307,8 +306,8 @@ export function ChannelsPage() {
 }
 
 export function ChannelDetail({ channelId }) {
-  const { value: channelList } = useApiConfig("channels", channels);
-  const { value: messageCatalog } = useApiConfig("channelMessages", channelMessages);
+  const { value: channelList } = useApiConfig("channels", []);
+  const { value: messageCatalog } = useApiConfig("channelMessages", {});
   const channel = channelList.find((item) => item.id === channelId);
   const [joined, setJoined] = useJoinedChannels(channelList);
   const [communityMessages, setCommunityMessages] = useState([]);
@@ -322,7 +321,7 @@ export function ChannelDetail({ channelId }) {
     return () => { active = false; };
   }, [channelId]);
   const messages = [
-    ...(messageCatalog[channelId] || []),
+    ...(messageCatalog?.[channelId] || []),
     ...communityMessages.map((item) => ({
       author: item.author,
       text: item.body,
@@ -400,8 +399,8 @@ function PostBody({ post }) {
 
 export function NewsfeedPage() {
   const user = useCurrentUser();
-  const { value: feedPosts } = useApiConfig("newsfeedPosts", newsfeedPosts);
-  const { value: learners } = useApiConfig("topLearners", topLearners);
+  const { value: feedPosts } = useApiConfig("newsfeedPosts", []);
+  const { value: learners } = useApiConfig("topLearners", []);
   const [state, setState] = useStoredValue("skillvexa-admin-newsfeed", { likes: [], following: [], comments: {}, posts: [] });
   const feed = state || { likes: [], following: [], comments: {}, posts: [] };
   const [draft, setDraft] = useState("");

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { FiArrowLeft, FiCheck, FiRefreshCw, FiRotateCw } from "react-icons/fi";
 import { FLASHCARDS_PROGRESS_KEY } from "@/components/FlashcardsExperience";
-import { deckAuthor } from "@/config/FlashcardsPresentation";
 import { useStoredValue } from "@/lib/useStoredValue";
 import { useApiContent, useApiConfig } from "@/lib/useApiContent";
 
@@ -94,7 +93,7 @@ function Review({ deck }) {
 
 export default function FlashcardDeck({ deckId, mode = "preview" }) {
   const { items: apiDecks, loading, error } = useApiContent("flashcard-deck");
-  const { value: author } = useApiConfig("flashcardDeckAuthor", deckAuthor);
+  const { value: author } = useApiConfig("flashcardDeckAuthor", "SkillVexa Team");
   const deck = apiDecks.find((item) => item.id === deckId);
   if (!deck) return <p role={error ? "alert" : "status"} className="p-8 text-center text-sm text-[#626B78]">{error || (loading ? "Loading flashcards..." : "This flashcard deck is no longer available.")}</p>;
   return (

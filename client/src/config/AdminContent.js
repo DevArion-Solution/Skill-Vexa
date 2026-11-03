@@ -466,6 +466,13 @@ export const pricingOptions = [
   { id: "lifetime", label: "Lifetime", regular: 599, price: 299, period: " one-time", note: "Pay once, learn forever", save: "Save 50%" },
 ];
 
+export const pricingFaqs = [
+  ["What is included with a SkillVexa plan?", "Plans unlock the learning library, practical projects, career tracks, exams, and career-preparation resources. Your selected plan and billing period are shown before you continue."],
+  ["Can I change my billing option later?", "Yes. You can choose a different plan or billing period whenever your learning needs change."],
+  ["What does the 30-day guarantee mean?", "If the plan is not a fit within the first 30 days, contact SkillVexa support to ask about the money-back guarantee."],
+  ["Will my annual price change next year?", "The annual price-lock guarantee keeps the renewal price consistent for eligible annual plans."],
+];
+
 /* ---------------------------- Notifications ------------------------ */
 
 export const notificationCategories = ["News", "Learning", "Gamification", "Newsfeed", "Channels", "Billing", "Q&A"];

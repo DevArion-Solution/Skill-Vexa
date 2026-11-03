@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import SuccessCard from "@/components/SuccessCard";
-import { apiRequest, reportApiError } from "@/lib/api";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
 
 const sectionTabs = [
@@ -35,37 +34,21 @@ function VideoPreview({ src, alt, className = "" }) {
 
 export default function CourseDetails({ course: initialCourse }) {
   const siteConfig = useSiteConfig();
-  const [activeCourse, setActiveCourse] = useState(initialCourse);
-  const course = activeCourse;
+  const course = initialCourse;
   const details = siteConfig.courseDetails;
   const [expanded, setExpanded] = useState(false);
   const [openSection, setOpenSection] = useState(0);
   const [activeNav, setActiveNav] = useState("overview");
   const [howTab, setHowTab] = useState(details.howItWorks.tabs[0].id);
 
-  useEffect(() => {
-    let active = true;
-    apiRequest(`/api/content/public-course/${encodeURIComponent(initialCourse.id)}`)
-      .then(({ item }) => {
-        if (active) {
-          setActiveCourse({
-            ...initialCourse,
-            ...item,
-            headline: item.headline || item.title,
-            heroDescription: item.heroDescription || item.description,
-          });
-        }
-      })
-      .catch(reportApiError);
-    return () => {
-      active = false;
-    };
-  }, [initialCourse]);
-
   const howContent = details.howItWorks.tabs.find((tab) => tab.id === howTab);
   const rowOne = siteConfig.stories.items.slice(0, 8);
   const rowTwo = siteConfig.stories.items.slice(8, 16);
-  const instructorNames = details.instructorsLine;
+  const instructorNames = Array.isArray(course.instructors)
+    ? course.instructors
+    : typeof course.instructors === "string" && course.instructors
+      ? course.instructors.split(/\s*,\s*|\s+and\s+/).filter(Boolean)
+      : details.instructorsLine;
   const skillLevel = course.difficulty === "Beginner" ? "Basic" : course.difficulty || "Basic";
 
   const enrolledCount = course.enrolled || details.enrolled;

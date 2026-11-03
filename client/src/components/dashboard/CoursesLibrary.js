@@ -24,12 +24,14 @@ const filterGroups = [
 
 function matches(course, selected) {
   const any = (values, test) => !values.length || values.some(test);
+  const topics = Array.isArray(course.topics) ? course.topics : [];
+  const tracks = Array.isArray(course.tracks) ? course.tracks : [];
   return (
-    any(selected.topics, (topic) => course.topics.includes(topic)) &&
+    any(selected.topics, (topic) => topics.includes(topic)) &&
     any(selected.technology, (tech) => course.technology === tech) &&
     any(selected.level, (level) => course.level === level) &&
     any(selected.duration, (band) => course.durationBand === band) &&
-    any(selected.track, (track) => course.tracks.includes(track))
+    any(selected.track, (track) => tracks.includes(track))
   );
 }
 

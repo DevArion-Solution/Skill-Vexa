@@ -3,7 +3,7 @@ import Link from "next/link";
 
 export default function CourseCard({ course, float = false }) {
   return (
-    <Link href={course.href} className="block h-full">
+    <Link href={course.href || `/courses/${course.id}`} className="block h-full">
     <article
       className={`group @container h-full flex flex-col bg-white rounded-[20px] shadow-[0_0_16px_rgba(0,0,0,0.12)] overflow-hidden p-3 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_20px_44px_rgba(15,23,42,0.12)] ${
         float ? "animate-float-y" : ""
@@ -11,7 +11,7 @@ export default function CourseCard({ course, float = false }) {
     >
       <div className="relative h-[220px] sm:h-[247px] overflow-hidden rounded-2xl">
         <Image
-          src={course.image}
+          src={course.image || "/images/logo.svg"}
           alt={course.title}
           fill
           sizes="(max-width: 768px) 100vw, 409px"

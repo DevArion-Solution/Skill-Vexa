@@ -7,7 +7,7 @@ import { FiCalendar, FiClock, FiSend, FiTrash2 } from "react-icons/fi";
 import { LearningPathWizard, useLearningPath } from "@/components/dashboard/AdminModals";
 import { PageContainer } from "@/components/dashboard/DashboardShell";
 import { Modal, TechIcon } from "@/components/dashboard/DashboardUI";
-import { courseById, trackById } from "@/config/AdminContent";
+import { useApiContent } from "@/lib/useApiContent";
 
 function formatDeadline(createdAt, index, minutesPerDay, hours) {
   // Spread items over time based on the daily goal: hours of content / minutes per day.
@@ -18,8 +18,10 @@ function formatDeadline(createdAt, index, minutesPerDay, hours) {
 }
 
 function PathView({ path, onRecreate, onDelete }) {
-  const track = trackById[path.trackId];
-  const courses = path.courses.map((id) => courseById[id]).filter(Boolean);
+  const { items: apiCourses } = useApiContent("course");
+  const { items: tracks } = useApiContent("career-track");
+  const track = tracks.find((item) => item.id === path.trackId);
+  const courses = path.courses.map((id) => apiCourses.find((course) => course.id === id)).filter(Boolean);
   return (
     <PageContainer>
       <div className="flex flex-wrap items-end justify-between gap-4">

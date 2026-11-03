@@ -6,8 +6,8 @@ import { useState, useSyncExternalStore } from "react";
 import { FiArrowRight, FiChevronLeft, FiChevronRight, FiEdit2, FiInfo, FiLock, FiSend, FiTarget, FiZap } from "react-icons/fi";
 import { DailyGoalModal, LearningPathWizard, useLearningPath } from "@/components/dashboard/AdminModals";
 import { CoinIcon, PageContainer } from "@/components/dashboard/DashboardShell";
-import { courseById, trackById } from "@/config/AdminContent";
 import { useStoredValue } from "@/lib/useStoredValue";
+import { useApiContent } from "@/lib/useApiContent";
 import useCurrentUser from "@/lib/useCurrentUser";
 import { ApiError, reportApiError, uploadProfileImage } from "@/lib/api";
 
@@ -53,8 +53,10 @@ function ArrowLink({ href, onClick, children }) {
 }
 
 function LearningPathSummary({ path, onRecreate }) {
-  const track = trackById[path.trackId];
-  const courses = path.courses.map((id) => courseById[id]).filter(Boolean);
+  const { items: apiCourses } = useApiContent("course");
+  const { items: tracks } = useApiContent("career-track");
+  const track = tracks.find((item) => item.id === path.trackId);
+  const courses = path.courses.map((id) => apiCourses.find((course) => course.id === id)).filter(Boolean);
   const next = courses[0];
   return (
     <div className="rounded-[15px] bg-white px-6 py-8 shadow-[0_6px_20px_rgba(15,23,42,0.08)] sm:px-10">

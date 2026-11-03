@@ -10,7 +10,7 @@ export default function DashboardCourseCard({ course }) {
     >
       <div className="relative aspect-[1.6] w-full overflow-hidden rounded-t-[10px] bg-[#1E293B]">
         <Image
-          src={course.image}
+          src={course.image || "/images/logo.svg"}
           alt={course.title}
           fill
           sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 300px"

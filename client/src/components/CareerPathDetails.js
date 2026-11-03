@@ -20,15 +20,10 @@ import {
   PieChart,
   Server,
 } from "lucide-react";
-import {
-  getAllCareerPaths,
-  getAllCourses,
-} from "@/config/SiteConfig";
 import Reveal from "@/components/Reveal";
 import CourseCard from "@/components/CourseCard";
 import SuccessCard from "@/components/SuccessCard";
 import CoursesFAQ from "@/components/CoursesFAQ";
-import { apiRequest, reportApiError } from "@/lib/api";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
 import { useApiContent } from "@/lib/useApiContent";
 
@@ -82,35 +77,23 @@ function SectionMark() {
   );
 }
 
-export default function CareerPathDetails({ path: initialPath }) {
+export default function CareerPathDetails({ slug }) {
   const siteConfig = useSiteConfig();
   const { items: apiCourses } = useApiContent("public-course");
-  const { items: apiPaths } = useApiContent("public-career-path");
-  const [activePath, setActivePath] = useState(initialPath);
-  const path = activePath;
+  const { items: apiPaths, loading: pathsLoading, error: pathsError } = useApiContent("public-career-path");
+  const foundPath = apiPaths.find((item) => item.slug === slug);
+  const path = foundPath || { slug, title: "", roleLower: "", coursesCount: 0, hours: "", skillLevel: "", cpeCredits: "" };
   const details = siteConfig.courseDetails;
   const [activeNav, setActiveNav] = useState("curriculum");
   const [roadmapStep, setRoadmapStep] = useState(2);
-  const allCourses = apiCourses.length ? apiCourses : getAllCourses();
-  const allPaths = apiPaths.length ? apiPaths : getAllCareerPaths();
+  const allCourses = apiCourses;
+  const allPaths = apiPaths;
   const courses = allCourses.slice(0, 4);
   const projectCourses = allCourses.slice(0, 3);
   const otherPaths = allPaths.filter((item) => item.slug !== path.slug);
   const stories = siteConfig.stories.items.slice(0, 2);
   const role = path.title;
   const roleLower = path.roleLower;
-
-  useEffect(() => {
-    let active = true;
-    apiRequest(`/api/content/public-career-path/${encodeURIComponent(initialPath.slug)}`)
-      .then(({ item }) => {
-        if (active) setActivePath({ ...initialPath, ...item });
-      })
-      .catch(reportApiError);
-    return () => {
-      active = false;
-    };
-  }, [initialPath]);
 
   const instructors = [
     {
@@ -280,6 +263,10 @@ export default function CareerPathDetails({ path: initialPath }) {
   function openMorePaths(event) {
     event?.preventDefault();
     scrollToSection("more-paths");
+  }
+
+  if (!foundPath) {
+    return <p role={pathsError ? "alert" : "status"} className="p-8 text-center text-sm text-[#748190]">{pathsError || (pathsLoading ? "Loading career path…" : "This career path is no longer available.")}</p>;
   }
 
   return (

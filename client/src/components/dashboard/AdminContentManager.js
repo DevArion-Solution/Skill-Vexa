@@ -25,6 +25,138 @@ function Feedback({ error, message }) {
   return null;
 }
 
+function SiteSettings() {
+  const [record, setRecord] = useState(null);
+  const [emails, setEmails] = useState([]);
+  const [phones, setPhones] = useState([]);
+  const [emailDraft, setEmailDraft] = useState("");
+  const [phoneDraft, setPhoneDraft] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    apiRequest("/api/admin/content/config")
+      .then(({ items }) => {
+        const siteConfig = items.find((item) => item.slug === "siteConfig");
+        if (!siteConfig) throw new Error("The site configuration record was not found.");
+        const value = siteConfig.data?.value;
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          throw new Error("The site configuration record has an invalid shape.");
+        }
+        if (active) {
+          setRecord(siteConfig);
+          setEmails(Array.isArray(value.contactEmails) ? value.contactEmails : value.email ? [value.email] : []);
+          setPhones(Array.isArray(value.contactPhones) ? value.contactPhones : value.phone ? [value.phone] : []);
+        }
+      })
+      .catch((requestError) => { if (active) setError(requestError.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  function addPhone(event) {
+    event.preventDefault();
+    const phone = phoneDraft.trim();
+    if (!phone || phones.includes(phone)) return;
+    setPhones((current) => [...current, phone]);
+    setPhoneDraft("");
+    setMessage("");
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (!record) return;
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const value = {
+        ...record.data.value,
+        email: emails[0] || "",
+        contactEmails: emails,
+        phone: phones[0] || "",
+        contactPhones: phones,
+      };
+      const result = await apiRequest("/api/admin/content/config/siteConfig", {
+        method: "PUT",
+        body: JSON.stringify({
+          title: record.title,
+          data: { ...record.data, value },
+          published: record.published,
+          accessLevel: record.access_level,
+        }),
+      });
+      setRecord(result.item);
+      setMessage("Site contact settings saved to the database.");
+      window.dispatchEvent(new Event("skillvexa:site-config-updated"));
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) return <section className={panel}><p className="py-8 text-sm text-[#748190]">Loading site settings…</p></section>;
+
+  return (
+    <form onSubmit={save} className={`${panel} max-w-3xl space-y-6`}>
+      <div>
+        <h2 className="text-lg font-semibold">Displayed contact details</h2>
+        <p className="mt-1 text-sm text-[#748190]">Manage the email addresses and phone numbers shown across the public site.</p>
+      </div>
+      <Feedback error={error} message={message} />
+      <section>
+        <h3 className="text-sm font-semibold">Contact emails</h3>
+        <ul className="mt-3 space-y-2">
+          {emails.map((email) => (
+            <li key={email} className="flex items-center gap-3 rounded-md border border-[#E5E7EB] px-3 py-2">
+              <span className="min-w-0 flex-1 break-all text-sm">{email}</span>
+              <button type="button" onClick={() => { setEmails((current) => current.filter((item) => item !== email)); setMessage(""); }} className="shrink-0 rounded border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700">Remove</button>
+            </li>
+          ))}
+          {!emails.length ? <li className="text-sm text-[#748190]">No contact emails are displayed.</li> : null}
+        </ul>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <input id="admin-site-email-draft" type="email" value={emailDraft} onChange={(event) => setEmailDraft(event.target.value)} placeholder="name@example.com" className={`${field} min-w-0 flex-1`} />
+          <button type="button" onClick={() => {
+            const input = document.getElementById("admin-site-email-draft");
+            const email = emailDraft.trim();
+            if (!email || !input?.reportValidity()) return;
+            if (!emails.includes(email)) setEmails((current) => [...current, email]);
+            setEmailDraft("");
+            setMessage("");
+          }} id="admin-site-email-add" className="h-10 rounded-[5px] border border-[#D5D9DF] px-4 text-sm font-semibold">Add email</button>
+        </div>
+      </section>
+      <section>
+        <h3 className="text-sm font-semibold">Phone numbers</h3>
+        <ul className="mt-3 space-y-2">
+          {phones.map((phone) => (
+            <li key={phone} className="flex items-center gap-3 rounded-md border border-[#E5E7EB] px-3 py-2">
+              <span className="min-w-0 flex-1 break-all text-sm">{phone}</span>
+              <button type="button" onClick={() => { setPhones((current) => current.filter((item) => item !== phone)); setMessage(""); }} className="shrink-0 rounded border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700">Remove</button>
+            </li>
+          ))}
+          {!phones.length ? <li className="text-sm text-[#748190]">No phone numbers are displayed.</li> : null}
+        </ul>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <input id="admin-site-phone-draft" type="tel" value={phoneDraft} onChange={(event) => setPhoneDraft(event.target.value)} placeholder="+1 555 010 1234" className={`${field} min-w-0 flex-1`} />
+          <button type="button" onClick={() => {
+            const phone = phoneDraft.trim();
+            if (phone && !phones.includes(phone)) setPhones((current) => [...current, phone]);
+            setPhoneDraft("");
+            setMessage("");
+          }} className="h-10 rounded-[5px] border border-[#D5D9DF] px-4 text-sm font-semibold">Add phone</button>
+        </div>
+      </section>
+      <button type="submit" disabled={!record || saving} className="h-11 rounded-[5px] bg-[#2563EB] px-5 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving…" : "Save site settings"}</button>
+    </form>
+  );
+}
+
 function ContentManager() {
   const [type, setType] = useState(TYPES[0][0]);
   const [items, setItems] = useState([]);
@@ -36,6 +168,9 @@ function ContentManager() {
   const [accessLevel, setAccessLevel] = useState("free");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [mediaAction, setMediaAction] = useState("");
+  const [setAsCourseImage, setSetAsCourseImage] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -112,6 +247,94 @@ function ContentManager() {
     }
   }
 
+  async function persistData(nextData, successMessage) {
+    const result = await apiRequest(
+      `/api/admin/content/${encodeURIComponent(type)}/${encodeURIComponent(selected)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ title, data: nextData, published, accessLevel }),
+      },
+    );
+    setData(JSON.stringify(result.item.data, null, 2));
+    notifyApiContentChanged(type);
+    setMessage(successMessage);
+    await load();
+  }
+
+  async function uploadMedia(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    event.target.value = "";
+    if (!selected) {
+      setError("Save the course before uploading its materials.");
+      return;
+    }
+    setUploadingMedia(true);
+    setError("");
+    setMessage("");
+    try {
+      const { data: updatedData } = await apiRequest(
+        `/api/admin/content/${encodeURIComponent(type)}/${encodeURIComponent(selected)}/media`,
+        {
+          method: "POST",
+          body: file,
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "X-File-Name": encodeURIComponent(file.name),
+            "X-File-Type": file.type,
+            "X-Set-Course-Image": setAsCourseImage && file.type.startsWith("image/") ? "true" : "false",
+          },
+        },
+      );
+      setData(JSON.stringify(updatedData, null, 2));
+      notifyApiContentChanged(type);
+      setMessage("Course material uploaded and saved to Neon.");
+      await load();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
+  async function setCourseImage(asset) {
+    setMediaAction(asset.id);
+    setError("");
+    setMessage("");
+    try {
+      const parsed = JSON.parse(data);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Course data must be a JSON object.");
+      }
+      await persistData({ ...parsed, image: asset.url }, "Course image updated.");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setMediaAction("");
+    }
+  }
+
+  async function removeMedia(asset) {
+    if (!window.confirm(`Remove ${asset.fileName} from this course and delete its stored file?`)) return;
+    setMediaAction(asset.id);
+    setError("");
+    setMessage("");
+    try {
+      const { data: updatedData } = await apiRequest(
+        `/api/admin/content/${encodeURIComponent(type)}/${encodeURIComponent(selected)}/media/${encodeURIComponent(asset.id)}`,
+        { method: "DELETE" },
+      );
+      setData(JSON.stringify(updatedData, null, 2));
+      notifyApiContentChanged(type);
+      setMessage("Course material removed.");
+      await load();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setMediaAction("");
+    }
+  }
+
   async function remove(item) {
     if (!window.confirm(`Delete “${item.title}”? This cannot be undone.`)) return;
     setError("");
@@ -126,6 +349,14 @@ function ContentManager() {
     } catch (requestError) {
       setError(requestError.message);
     }
+  }
+
+  let mediaItems = [];
+  try {
+    const parsed = JSON.parse(data);
+    if (Array.isArray(parsed?.materials)) mediaItems = parsed.materials;
+  } catch {
+    mediaItems = [];
   }
 
   return (
@@ -167,6 +398,47 @@ function ContentManager() {
         <label className="block text-sm font-medium">Record data (JSON object)
           <textarea required value={data} onChange={(event) => setData(event.target.value)} rows={18} spellCheck={false} className={`${field} mt-2 resize-y font-mono text-xs`} />
         </label>
+        {["course", "public-course"].includes(type) ? (
+          <section className="space-y-3 rounded-lg border border-[#E5E7EB] p-4">
+            <div>
+              <h3 className="text-sm font-semibold">Course materials</h3>
+              <p className="mt-1 text-xs text-[#748190]">Images, videos, and learning files are stored in Neon PostgreSQL. Maximum upload size: 25 MB.</p>
+            </div>
+            <label className="block text-xs font-medium">
+              Upload a file
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,application/pdf,application/zip,.docx,.xlsx,.pptx,.txt"
+                disabled={uploadingMedia || !selected}
+                onChange={uploadMedia}
+                className="mt-2 block w-full text-sm file:mr-3 file:rounded file:border-0 file:bg-[#EFF4FF] file:px-3 file:py-2 file:font-semibold file:text-[#2563EB] disabled:opacity-50"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={setAsCourseImage} onChange={(event) => setSetAsCourseImage(event.target.checked)} />
+              Use uploaded image as the course card image
+            </label>
+            {!selected ? <p className="text-xs text-[#748190]">Save the course before uploading materials.</p> : null}
+            {uploadingMedia ? <p role="status" className="text-xs text-[#2563EB]">Uploading to Neon…</p> : null}
+            {mediaItems.length ? (
+              <ul className="divide-y divide-[#EEF0F3]">
+                {mediaItems.map((asset) => (
+                  <li key={asset.id || asset.url} className="flex flex-wrap items-center gap-2 py-2 text-xs">
+                    <a href={asset.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate font-medium text-[#2563EB]">{asset.fileName || asset.url}</a>
+                    {asset.mimeType?.startsWith("image/") ? (
+                      <button type="button" disabled={mediaAction === asset.id} onClick={() => setCourseImage(asset)} className="rounded border border-[#D5D9DF] px-2 py-1 disabled:opacity-50">
+                        {mediaAction === asset.id ? "Saving…" : "Set as course image"}
+                      </button>
+                    ) : null}
+                    <button type="button" disabled={mediaAction === asset.id} onClick={() => removeMedia(asset)} className="rounded border border-red-200 px-2 py-1 text-red-700 disabled:opacity-50">
+                      {mediaAction === asset.id ? "Saving…" : "Remove"}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-xs text-[#748190]">No uploaded materials yet.</p>}
+          </section>
+        ) : null}
         <label className="block text-sm font-medium">Access level
           <select value={accessLevel} onChange={(event) => setAccessLevel(event.target.value)} className={`${field} mt-2`}>
             <option value="free">Free</option>
@@ -326,12 +598,12 @@ function CommunityModeration() {
 
 export default function AdminContentManager() {
   const [tab, setTab] = useState("Content");
-  const tabs = ["Content", "Users", "Contact inbox", "Career quiz", "Community"];
+  const tabs = ["Content", "Site settings", "Users", "Contact inbox", "Career quiz", "Community"];
   return <PageContainer>
     <header className="mb-6"><p className="text-sm font-semibold uppercase tracking-wide text-[#2563EB]">Administration</p><h1 className="mt-1 text-3xl font-semibold">Content & records</h1><p className="mt-2 text-sm text-[#748190]">Manage database-backed content, users, contact submissions and career quiz leads.</p></header>
     <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Administration sections">
       {tabs.map((item) => <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => setTab(item)} className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === item ? "bg-[#2563EB] text-white" : "bg-white text-[#545C69]"}`}>{item}</button>)}
     </div>
-    {tab === "Content" ? <ContentManager /> : tab === "Users" ? <UserManager /> : tab === "Contact inbox" ? <ContactManager /> : tab === "Career quiz" ? <QuizSubmissions /> : <CommunityModeration />}
+    {tab === "Content" ? <ContentManager /> : tab === "Site settings" ? <SiteSettings /> : tab === "Users" ? <UserManager /> : tab === "Contact inbox" ? <ContactManager /> : tab === "Career quiz" ? <QuizSubmissions /> : <CommunityModeration />}
   </PageContainer>;
 }

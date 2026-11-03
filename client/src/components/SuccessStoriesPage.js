@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
+import { siteContactEmails } from "@/lib/siteContact";
 
 
 const HERO_TITLE = "Over 3M Students with a Story to Tell";
@@ -173,6 +174,7 @@ function StoryRow({ story, delay }) {
 
 export default function SuccessStoriesPage() {
   const siteConfig = useSiteConfig();
+  const contactEmail = siteContactEmails(siteConfig)[0] || "";
   return (
     <div className="min-w-0 overflow-x-clip bg-white">
       <section className="relative -mt-[86px] overflow-hidden sm:-mt-[94px]">
@@ -198,7 +200,7 @@ export default function SuccessStoriesPage() {
                 </p>
               </div>
               <Link
-                href={`mailto:${siteConfig.email}?subject=Share%20Your%20Story`}
+                href={`mailto:${contactEmail}?subject=Share%20Your%20Story`}
                 className="inline-flex h-12 w-full max-w-[197px] items-center justify-center rounded-full bg-[#2563EB] px-8 text-base font-medium leading-6 text-white transition-all duration-300 hover:-translate-y-px hover:bg-[#1d4ed8]"
               >
                 Share Your Story

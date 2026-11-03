@@ -6,6 +6,7 @@ export const metadata = {
   description: "Choose a " + siteConfig.name + " learning plan that fits your goals.",
 };
 
-export default function PricingPage() {
-  return <PricingExperience />;
+export default async function PricingPage({ searchParams }) {
+  const { plan } = await searchParams;
+  return <PricingExperience requestedPlan={plan} />;
 }

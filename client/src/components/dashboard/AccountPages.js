@@ -7,11 +7,11 @@ import { FiArrowRight, FiCheck, FiChevronDown, FiCopy, FiEdit2, FiEye, FiGift, F
 import { PageContainer } from "@/components/dashboard/DashboardShell";
 import { RESUME_KEY, resumeStrength } from "@/components/dashboard/ResumeBuilder";
 import { CoinBadge, DarkHero, Modal, XpBadge, containerClass } from "@/components/dashboard/DashboardUI";
-import { coinUses, coinWays, leaderboardFaq, levelNames, notificationCategories, referralRewards, xpWays } from "@/config/AdminContent";
 import PricingExperience from "@/components/PricingExperience";
 import { useStoredValue } from "@/lib/useStoredValue";
 import useCurrentUser from "@/lib/useCurrentUser";
 import { useApiConfig } from "@/lib/useApiContent";
+import { siteContactEmails } from "@/lib/siteContact";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
 
 const darkCard = "relative overflow-hidden rounded-[15px] bg-[linear-gradient(160deg,#1E293B_0%,#0F172A_100%)] text-white shadow-[0_8px_24px_rgba(15,23,42,0.18)]";
@@ -150,8 +150,8 @@ export function CertificatesPage() {
 
 export function XpPage() {
   const user = useCurrentUser();
-  const { value: levels } = useApiConfig("levelNames", levelNames);
-  const { value: ways } = useApiConfig("xpWays", xpWays);
+  const { value: levels } = useApiConfig("levelNames", []);
+  const { value: ways } = useApiConfig("xpWays", []);
   return (
     <PageContainer>
       <p className="text-[20px] font-semibold text-[#3D4653]">Your current level</p>
@@ -196,8 +196,8 @@ export function XpPage() {
 
 export function CoinsPage() {
   const user = useCurrentUser();
-  const { value: earnWays } = useApiConfig("coinWays", coinWays);
-  const { value: spendWays } = useApiConfig("coinUses", coinUses);
+  const { value: earnWays } = useApiConfig("coinWays", []);
+  const { value: spendWays } = useApiConfig("coinUses", []);
   return (
     <div>
       <DarkHero
@@ -246,8 +246,9 @@ function nextSunday() {
 }
 
 export function LeaderboardPage() {
-  const { value: faq } = useApiConfig("leaderboardFaq", leaderboardFaq);
+  const { value: faq } = useApiConfig("leaderboardFaq", []);
   const siteConfig = useSiteConfig();
+  const supportEmail = siteContactEmails(siteConfig)[0];
   const [open, setOpen] = useState(0);
   const rankDate = useSyncExternalStore(subscribeNever, nextSunday, () => "");
   return (
@@ -274,7 +275,7 @@ export function LeaderboardPage() {
           <div>
             <p className="text-[22px] font-semibold text-[#0F172A]">Frequently Asked Questions</p>
             <p className="mt-3 text-[14px] text-[#545C69]">
-              Can’t find what you&apos;re looking for? <a href={`mailto:${siteConfig.email}`} className="font-semibold text-[#2563EB]">Contact us</a>
+              Can’t find what you&apos;re looking for? <a href={supportEmail ? `mailto:${supportEmail}` : "/contact-us"} className="font-semibold text-[#2563EB]">Contact us</a>
             </p>
           </div>
           <ul className="divide-y divide-[#D5D9DF] border-y border-[#D5D9DF]">
@@ -382,7 +383,7 @@ function InviteModal({ open, onClose }) {
 }
 
 export function ReferralsPage() {
-  const { value: rewards } = useApiConfig("referralRewards", referralRewards);
+  const { value: rewards } = useApiConfig("referralRewards", []);
   const siteConfig = useSiteConfig();
   const [inviteOpen, setInviteOpen] = useState(false);
   return (

@@ -4,7 +4,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { FiArrowUpRight, FiChevronDown, FiChevronUp, FiSearch } from "react-icons/fi";
-import { deckAuthor, flashcardsFaq } from "@/config/FlashcardsPresentation";
 import { useStoredValue } from "@/lib/useStoredValue";
 import { useApiConfig, useApiContent } from "@/lib/useApiContent";
 
@@ -78,8 +77,8 @@ function DeckCard({ deck, author }) {
 
 export default function FlashcardsExperience() {
   const { items: decks, loading, error } = useApiContent("flashcard-deck");
-  const { value: faq } = useApiConfig("flashcardsFaq", flashcardsFaq);
-  const { value: author } = useApiConfig("flashcardDeckAuthor", deckAuthor);
+  const { value: faq } = useApiConfig("flashcardsFaq", []);
+  const { value: author } = useApiConfig("flashcardDeckAuthor", "SkillVexa Team");
   const [tab, setTab] = useState("All decks");
   const [query, setQuery] = useState("");
   const [topics, setTopics] = useState([]);

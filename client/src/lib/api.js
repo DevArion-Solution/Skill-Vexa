@@ -44,42 +44,18 @@ export async function uploadProfileImage(file) {
   if (file.size > 5_000_000 || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
     throw new ApiError("Choose a JPG, PNG, or WebP image smaller than 5 MB.", 400, "INVALID_FILE");
   }
-  const signature = await apiRequest("/api/uploads/signature", {
+  const { asset } = await apiRequest("/api/uploads/profile", {
     method: "POST",
-    body: JSON.stringify({}),
-  });
-  const form = new FormData();
-  form.append("file", file);
-  form.append("api_key", signature.apiKey);
-  form.append("timestamp", String(signature.timestamp));
-  form.append("folder", signature.folder);
-  form.append("allowed_formats", signature.allowedFormats);
-  form.append("signature", signature.signature);
-
-  let response;
-  try {
-    response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(signature.cloudName)}/image/upload`, {
-      method: "POST",
-      body: form,
-    });
-  } catch (error) {
-    throw new ApiError(error instanceof Error ? error.message : "The image upload failed.", 0, "UPLOAD_FAILED");
-  }
-  const uploaded = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new ApiError(uploaded.error?.message || "The image upload failed.", response.status, "UPLOAD_FAILED");
-  }
-  const result = await apiRequest("/api/uploads/complete", {
-    method: "POST",
-    body: JSON.stringify({
-      publicId: uploaded.public_id,
-      secureUrl: uploaded.secure_url,
-      resourceType: uploaded.resource_type,
-    }),
+    body: file,
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-File-Name": encodeURIComponent(file.name),
+      "X-File-Type": file.type,
+    },
   });
   return apiRequest("/api/auth/avatar", {
     method: "POST",
-    body: JSON.stringify({ publicId: result.asset.public_id }),
+    body: JSON.stringify({ assetId: asset.id }),
   });
 }
 

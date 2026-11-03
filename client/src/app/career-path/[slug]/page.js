@@ -1,5 +1,4 @@
 export {
   default,
-  generateMetadata,
-  generateStaticParams,
+  metadata,
 } from "../../career-paths/[slug]/page";

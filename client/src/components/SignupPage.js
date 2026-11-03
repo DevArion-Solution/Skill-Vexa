@@ -34,6 +34,7 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [canRetryVerification, setCanRetryVerification] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -60,6 +61,7 @@ export default function SignupPage() {
     event.preventDefault();
     setError("");
     setMessage("");
+    setCanRetryVerification(false);
     setSubmitting(true);
     try {
       const result = await apiRequest("/api/auth/signup", {
@@ -67,6 +69,7 @@ export default function SignupPage() {
         body: JSON.stringify({ name: fullName, email, password }),
       });
       setMessage(result.message);
+      setCanRetryVerification(!result.verificationEmailSent);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -181,6 +184,12 @@ export default function SignupPage() {
 
             {error ? <p role="alert" className="mt-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
             {message ? <p role="status" className="mt-4 rounded-md bg-green-50 px-4 py-3 text-sm text-green-800">{message}</p> : null}
+            {canRetryVerification ? (
+              <p className="mt-2 text-center text-sm text-[#545C69]">
+                Already registered?{" "}
+                <Link href="/login" className="font-medium text-[#2563EB] hover:underline">Log in to resend verification</Link>
+              </p>
+            ) : null}
             <button
               type="submit"
               disabled={submitting}

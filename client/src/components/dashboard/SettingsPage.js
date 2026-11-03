@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { FiCheck, FiCopy, FiShield } from "react-icons/fi";
 import { PageContainer } from "@/components/dashboard/DashboardShell";
 import { Toggle } from "@/components/dashboard/DashboardUI";
-import { notificationCategories, settingsTabs } from "@/config/AdminContent";
 import { useStoredValue } from "@/lib/useStoredValue";
 import useCurrentUser from "@/lib/useCurrentUser";
 import { apiRequest, reportApiError } from "@/lib/api";
@@ -239,7 +238,7 @@ function Billing() {
 }
 
 function Notifications() {
-  const { value: categories } = useApiConfig("notificationCategories", notificationCategories);
+  const { value: categories } = useApiConfig("notificationCategories", []);
   const [prefs, setPrefs] = useStoredValue("skillvexa-admin-notification-prefs", {});
   return (
     <section className={card}>
@@ -331,9 +330,10 @@ function Security() {
 const panels = { general: General, billing: Billing, notifications: Notifications, sounds: Sounds, security: Security };
 
 export default function SettingsPage({ tab = "general" }) {
-  const { value: tabs } = useApiConfig("settingsTabs", settingsTabs);
+  const { value: tabs, loading, error } = useApiConfig("settingsTabs", []);
   const Panel = panels[tab] || General;
   const current = tabs.find((item) => item.id === tab) || tabs[0];
+  if (!current) return <p role={error ? "alert" : "status"} className="p-8 text-center text-sm text-[#748190]">{error || (loading ? "Loading settings…" : "Settings are unavailable.")}</p>;
   return (
     <PageContainer>
       <div className="grid gap-8 md:grid-cols-[180px_minmax(0,760px)]">

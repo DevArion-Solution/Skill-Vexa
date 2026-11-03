@@ -22,7 +22,7 @@ export default function ProjectPreview({ projectId }) {
   const [tab, setTab] = useState("Description");
   const [started, setStarted] = useStoredValue(`skillvexa-admin-project-${projectId}`, false);
 
-  if (!project.title) return <p role="alert" className="p-8 text-red-700">{error || "This project is no longer available."}</p>;
+  if (!project?.title) return <p role={error ? "alert" : "status"} className="p-8 text-center text-sm text-[#748190]">{error || "This project is no longer available."}</p>;
 
   return (
     <div>

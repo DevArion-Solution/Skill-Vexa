@@ -32,13 +32,13 @@ import {
 } from "react-icons/fi";
 import { TbBooks } from "react-icons/tb";
 import { Modal, containerClass } from "@/components/dashboard/DashboardUI";
-import { dashboardCourses, dashboardProjects, dashboardTracks } from "@/config/DashboardData";
 import { setAdminSession } from "@/lib/adminSession";
 import { apiRequest, reportApiError } from "@/lib/api";
 import { clearStoredUserState } from "@/lib/useStoredValue";
 import { clearApiContentCache } from "@/lib/useApiContent";
 import useCurrentUser from "@/lib/useCurrentUser";
 import { useApiContent } from "@/lib/useApiContent";
+import { siteContactEmails } from "@/lib/siteContact";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
 
 export const dashboardUser = { name: "Learner", initials: "L", level: 1, maxLevel: 10, xp: 0, xpGoal: 60, coins: 0 };
@@ -317,7 +317,9 @@ function ReportBugModal({ open, onClose }) {
 }
 
 function ProfileMenu({ onNavigate, onReportBug }) {
+  const router = useRouter();
   const siteConfig = useSiteConfig();
+  const supportEmail = siteContactEmails(siteConfig)[0];
   const [supportOpen, setSupportOpen] = useState(false);
   const item = "flex w-full items-center gap-3 px-4 py-2 text-left text-[14px] transition-colors hover:bg-[#EFF4FF] hover:font-semibold hover:text-[#2563EB]";
   return (
@@ -336,7 +338,7 @@ function ProfileMenu({ onNavigate, onReportBug }) {
                   {supportOpen ? (
                     <ul className="absolute bottom-0 right-[calc(100%+8px)] w-[212px] overflow-hidden rounded-[10px] bg-white py-2 shadow-[0_4px_8px_rgba(0,0,0,0.1)] max-sm:right-0 max-sm:top-full max-sm:bottom-auto">
                       <li>
-                        <a href={`mailto:${siteConfig.email}`} className={item}>Help Center</a>
+                        <a href={supportEmail ? `mailto:${supportEmail}` : "/contact-us"} className={item}>Help Center</a>
                       </li>
                       <li>
                         <button type="button" onClick={() => { setSupportOpen(false); onReportBug(); }} className={item}>Report a bug</button>

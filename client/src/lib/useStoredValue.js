@@ -18,7 +18,7 @@ export function clearStoredUserState() {
       }
     }
   } catch {
-    reportApiError(new Error("Local storage is unavailable."));
+    console.warn("Could not clear locally cached learner data during logout.");
   }
   listeners.forEach((listener) => listener());
 }

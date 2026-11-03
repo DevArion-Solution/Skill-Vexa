@@ -4,12 +4,20 @@ import Link from "next/link";
 import Image from "next/image";
 import CourseCard from "@/components/CourseCard";
 import Reveal from "@/components/Reveal";
+import { useApiContent } from "@/lib/useApiContent";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
 
 export default function PopularCourses() {
   const siteConfig = useSiteConfig();
   const { courses } = siteConfig;
-  const lastIndex = courses.items.length - 1;
+  const { items: apiCourses } = useApiContent("public-course");
+  const featuredIds = courses.items.map((course) => course.id);
+  const orderedCourses = [
+    ...featuredIds.map((id) => apiCourses.find((course) => course.id === id)).filter(Boolean),
+    ...apiCourses.filter((course) => !featuredIds.includes(course.id)),
+  ];
+  const featuredCourses = orderedCourses.slice(0, Math.max(courses.items.length, 3));
+  const lastIndex = featuredCourses.length - 1;
 
   return (
     <section id="courses" className="bg-[#F8FAFC] px-4 sm:px-6 lg:px-[50px] py-[50px] sm:py-[60px]">
@@ -23,7 +31,7 @@ export default function PopularCourses() {
         </Reveal>
 
         <div className="mt-[50px] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {courses.items.map((course, index) => (
+          {featuredCourses.map((course, index) => (
             <Reveal key={course.id} delay={index * 90}>
               <CourseCard course={course} float={index === 0 || index === lastIndex} />
             </Reveal>
