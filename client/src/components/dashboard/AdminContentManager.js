@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Script from "next/script";
 import { apiRequest } from "@/lib/api";
 import { notifyApiContentChanged } from "@/lib/useApiContent";
 import { PageContainer } from "@/components/dashboard/DashboardShell";
+import CourseDataEditor from "@/components/dashboard/CourseDataEditor";
 
 const TYPES = [
   ["course", "Learner courses"],
@@ -169,8 +171,9 @@ function ContentManager() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [cloudinaryReady, setCloudinaryReady] = useState(false);
   const [mediaAction, setMediaAction] = useState("");
-  const [setAsCourseImage, setSetAsCourseImage] = useState(false);
+  const [hasUnsavedCourseChanges, setHasUnsavedCourseChanges] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -200,6 +203,7 @@ function ContentManager() {
     setPublished(true);
     setAccessLevel("free");
     setMessage("");
+    setHasUnsavedCourseChanges(false);
   }
 
   function edit(item) {
@@ -210,6 +214,7 @@ function ContentManager() {
     setPublished(item.published);
     setAccessLevel(item.access_level || "free");
     setMessage("");
+    setHasUnsavedCourseChanges(false);
   }
 
   async function save(event) {
@@ -239,6 +244,7 @@ function ContentManager() {
       setMessage(selected ? "Content updated." : "Content created.");
       setSelected(result.item.slug);
       setSlug(result.item.slug);
+      setHasUnsavedCourseChanges(false);
       await load();
     } catch (requestError) {
       setError(requestError.message);
@@ -261,38 +267,80 @@ function ContentManager() {
     await load();
   }
 
-  async function uploadMedia(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    event.target.value = "";
+  async function uploadMedia({ itemId = "", setCourseImage = false, imageOnly = false } = {}) {
     if (!selected) {
       setError("Save the course before uploading its materials.");
+      return;
+    }
+    if (!cloudinaryReady || !window.cloudinary) {
+      setError("The secure upload window is still loading. Please try again in a moment.");
+      return;
+    }
+    if (hasUnsavedCourseChanges) {
+      setError("Save your course changes before uploading or removing files.");
       return;
     }
     setUploadingMedia(true);
     setError("");
     setMessage("");
     try {
-      const { data: updatedData } = await apiRequest(
-        `/api/admin/content/${encodeURIComponent(type)}/${encodeURIComponent(selected)}/media`,
-        {
-          method: "POST",
-          body: file,
-          headers: {
-            "Content-Type": "application/octet-stream",
-            "X-File-Name": encodeURIComponent(file.name),
-            "X-File-Type": file.type,
-            "X-Set-Course-Image": setAsCourseImage && file.type.startsWith("image/") ? "true" : "false",
-          },
+      const basePath = `/api/admin/content/${encodeURIComponent(type)}/${encodeURIComponent(selected)}/media`;
+      const { cloudName, apiKey, folder } = await apiRequest(`${basePath}/upload-config`);
+      const widget = window.cloudinary.createUploadWidget({
+        cloudName,
+        apiKey,
+        folder,
+        resourceType: imageOnly ? "image" : "auto",
+        sources: ["local"],
+        multiple: false,
+        clientAllowedFormats: imageOnly
+          ? ["jpg", "jpeg", "png", "webp"]
+          : ["jpg", "jpeg", "png", "webp", "mp4", "webm", "pdf", "zip", "docx", "xlsx", "pptx", "txt"],
+        uploadSignature: (callback, paramsToSign) => {
+          apiRequest(`${basePath}/signature`, {
+            method: "POST",
+            body: JSON.stringify({ paramsToSign }),
+          })
+            .then(({ signature }) => callback(signature))
+            .catch((requestError) => {
+              setError(requestError.message);
+              callback("");
+            });
         },
-      );
-      setData(JSON.stringify(updatedData, null, 2));
-      notifyApiContentChanged(type);
-      setMessage("Course material uploaded and saved to Neon.");
-      await load();
+      }, async (widgetError, result) => {
+        if (widgetError) {
+          setError(widgetError.message || "Cloudinary could not upload this file.");
+          setUploadingMedia(false);
+          return;
+        }
+        if (result?.event === "success") {
+          try {
+            const info = result.info;
+            const { data: updatedData } = await apiRequest(`${basePath}/complete`, {
+              method: "POST",
+              body: JSON.stringify({
+                publicId: info.public_id,
+                resourceType: info.resource_type,
+                itemId,
+                setCourseImage,
+              }),
+            });
+            setData(JSON.stringify(updatedData, null, 2));
+            notifyApiContentChanged(type);
+            setMessage("File uploaded securely to Cloudinary.");
+            await load();
+          } catch (requestError) {
+            setError(requestError.message);
+          } finally {
+            setUploadingMedia(false);
+          }
+        } else if (result?.event === "close") {
+          setUploadingMedia(false);
+        }
+      });
+      widget.open();
     } catch (requestError) {
       setError(requestError.message);
-    } finally {
       setUploadingMedia(false);
     }
   }
@@ -352,8 +400,10 @@ function ContentManager() {
   }
 
   let mediaItems = [];
+  let parsedData = {};
   try {
     const parsed = JSON.parse(data);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) parsedData = parsed;
     if (Array.isArray(parsed?.materials)) mediaItems = parsed.materials;
   } catch {
     mediaItems = [];
@@ -390,62 +440,47 @@ function ContentManager() {
       <form onSubmit={save} className={`${panel} space-y-4`}>
         <h2 className="text-lg font-semibold">{selected ? "Edit record" : "Create record"}</h2>
         <label className="block text-sm font-medium">Slug
-          <input required value={slug} onChange={(event) => setSlug(event.target.value)} disabled={Boolean(selected)} pattern="[A-Za-z0-9][A-Za-z0-9._-]*" maxLength={180} className={`${field} mt-2 disabled:bg-[#F3F5F8]`} />
+          <input required value={slug} onChange={(event) => { setSlug(event.target.value); setHasUnsavedCourseChanges(true); }} disabled={Boolean(selected)} pattern="[A-Za-z0-9][A-Za-z0-9._-]*" maxLength={180} className={`${field} mt-2 disabled:bg-[#F3F5F8]`} />
         </label>
         <label className="block text-sm font-medium">Title
-          <input required value={title} onChange={(event) => setTitle(event.target.value)} maxLength={240} className={`${field} mt-2`} />
-        </label>
-        <label className="block text-sm font-medium">Record data (JSON object)
-          <textarea required value={data} onChange={(event) => setData(event.target.value)} rows={18} spellCheck={false} className={`${field} mt-2 resize-y font-mono text-xs`} />
+          <input required value={title} onChange={(event) => { setTitle(event.target.value); setHasUnsavedCourseChanges(true); }} maxLength={240} className={`${field} mt-2`} />
         </label>
         {["course", "public-course"].includes(type) ? (
-          <section className="space-y-3 rounded-lg border border-[#E5E7EB] p-4">
-            <div>
-              <h3 className="text-sm font-semibold">Course materials</h3>
-              <p className="mt-1 text-xs text-[#748190]">Images, videos, and learning files are stored in Neon PostgreSQL. Maximum upload size: 25 MB.</p>
-            </div>
-            <label className="block text-xs font-medium">
-              Upload a file
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,application/pdf,application/zip,.docx,.xlsx,.pptx,.txt"
-                disabled={uploadingMedia || !selected}
-                onChange={uploadMedia}
-                className="mt-2 block w-full text-sm file:mr-3 file:rounded file:border-0 file:bg-[#EFF4FF] file:px-3 file:py-2 file:font-semibold file:text-[#2563EB] disabled:opacity-50"
-              />
-            </label>
-            <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={setAsCourseImage} onChange={(event) => setSetAsCourseImage(event.target.checked)} />
-              Use uploaded image as the course card image
-            </label>
-            {!selected ? <p className="text-xs text-[#748190]">Save the course before uploading materials.</p> : null}
-            {uploadingMedia ? <p role="status" className="text-xs text-[#2563EB]">Uploading to Neon…</p> : null}
-            {mediaItems.length ? (
-              <ul className="divide-y divide-[#EEF0F3]">
-                {mediaItems.map((asset) => (
-                  <li key={asset.id || asset.url} className="flex flex-wrap items-center gap-2 py-2 text-xs">
-                    <a href={asset.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate font-medium text-[#2563EB]">{asset.fileName || asset.url}</a>
-                    {asset.mimeType?.startsWith("image/") ? (
-                      <button type="button" disabled={mediaAction === asset.id} onClick={() => setCourseImage(asset)} className="rounded border border-[#D5D9DF] px-2 py-1 disabled:opacity-50">
-                        {mediaAction === asset.id ? "Saving…" : "Set as course image"}
-                      </button>
-                    ) : null}
-                    <button type="button" disabled={mediaAction === asset.id} onClick={() => removeMedia(asset)} className="rounded border border-red-200 px-2 py-1 text-red-700 disabled:opacity-50">
-                      {mediaAction === asset.id ? "Saving…" : "Remove"}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="text-xs text-[#748190]">No uploaded materials yet.</p>}
-          </section>
-        ) : null}
+          <>
+            <Script
+              src="https://upload-widget.cloudinary.com/latest/global/all.js"
+              strategy="afterInteractive"
+              onReady={() => setCloudinaryReady(true)}
+              onError={() => setError("Cloudinary's secure upload window could not be loaded. Check your connection and try again.")}
+            />
+            <CourseDataEditor
+              key={`${type}-${selected || "new"}`}
+              value={parsedData}
+              onChange={(nextData) => {
+                setData(JSON.stringify(nextData, null, 2));
+                setHasUnsavedCourseChanges(true);
+              }}
+              onUpload={uploadMedia}
+              onSetCourseImage={setCourseImage}
+              onRemoveMedia={removeMedia}
+              mediaItems={mediaItems}
+              uploadingMedia={uploadingMedia}
+              mediaAction={mediaAction}
+              canManageMedia={!hasUnsavedCourseChanges}
+            />
+          </>
+        ) : (
+          <label className="block text-sm font-medium">Record data (JSON object)
+            <textarea required value={data} onChange={(event) => setData(event.target.value)} rows={18} spellCheck={false} className={`${field} mt-2 resize-y font-mono text-xs`} />
+          </label>
+        )}
         <label className="block text-sm font-medium">Access level
-          <select value={accessLevel} onChange={(event) => setAccessLevel(event.target.value)} className={`${field} mt-2`}>
+          <select value={accessLevel} onChange={(event) => { setAccessLevel(event.target.value); setHasUnsavedCourseChanges(true); }} className={`${field} mt-2`}>
             <option value="free">Free</option>
             <option value="premium">Premium — active paid subscription required</option>
           </select>
         </label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={published} onChange={(event) => setPublished(event.target.checked)} /> Published</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={published} onChange={(event) => { setPublished(event.target.checked); setHasUnsavedCourseChanges(true); }} /> Published</label>
         <div className="flex gap-3">
           <button type="submit" disabled={saving} className="h-10 rounded-[5px] bg-[#2563EB] px-6 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving…" : selected ? "Save changes" : "Create record"}</button>
           {selected ? <button type="button" onClick={reset} className="h-10 rounded-[5px] border border-[#D5D9DF] px-5 text-sm">Cancel edit</button> : null}
