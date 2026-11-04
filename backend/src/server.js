@@ -1030,7 +1030,7 @@ function escapeHtml(value) {
   })[char]);
 }
 
-if (config.NODE_ENV !== "test") {
+if (config.NODE_ENV !== "test" && process.env.VERCEL !== "1") {
   const server = app.listen(config.PORT, () => {
     console.info(`SkillVexa API listening on port ${config.PORT}`);
   });
@@ -1048,3 +1048,4 @@ if (config.NODE_ENV !== "test") {
 }
 
 export { app };
+export default app;

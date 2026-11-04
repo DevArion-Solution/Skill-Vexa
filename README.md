@@ -78,6 +78,14 @@ step before deploying new backend versions. `npm run seed` is idempotent: it
 creates the configured admin account and inserts the initial public and learner
 catalogs and study-kit resources without overwriting existing database edits.
 
+For Vercel, deploy `client/` as the frontend project and set `BACKEND_URL` in
+that project's environment variables to the separate backend's public HTTPS
+origin (for example, `https://api.example.com`). Set it for every deployment
+environment you use before building. Do not use `localhost` or rely on the
+repository-root `.env` for this setting; Vercel builds production without that
+local file, and production builds now fail clearly if the backend URL is
+missing or not a public HTTPS origin.
+
 The configured admin email is verified and promoted to the `admin` role on
 seed. The password is only set when that account is first created; changing
 `ADMIN_PASSWORD` later does not rotate an existing account's password.
