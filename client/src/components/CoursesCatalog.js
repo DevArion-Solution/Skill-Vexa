@@ -66,7 +66,15 @@ function FilterSelect({ filter, value, onChange, open, onToggle }) {
 export default function CoursesCatalog() {
   const siteConfig = useSiteConfig();
   const { coursesPage } = siteConfig;
-  const { items: courses, loading, error } = useApiContent("public-course");
+  const { items: learnerCourses, loading: learnerCoursesLoading, error: learnerCoursesError } = useApiContent("course");
+  const { items: publicCourses, loading: publicCoursesLoading, error: publicCoursesError } = useApiContent("public-course");
+  const courses = useMemo(() => {
+    const byId = new Map(publicCourses.map((course) => [course.id, course]));
+    for (const course of learnerCourses) byId.set(course.id, course);
+    return Array.from(byId.values());
+  }, [learnerCourses, publicCourses]);
+  const loading = learnerCoursesLoading || publicCoursesLoading;
+  const error = learnerCoursesError || publicCoursesError;
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [filters, setFilters] = useState({});

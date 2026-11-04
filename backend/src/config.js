@@ -23,6 +23,9 @@ const configSchema = z.object({
   BREVO_SENDER_EMAIL: z.string().email().optional().or(z.literal("")).default(""),
   BREVO_SENDER_NAME: z.string().optional().default("SkillVexa"),
   BREVO_CONTACT_EMAIL: z.string().email().optional().or(z.literal("")).default(""),
+  CLOUDINARY_CLOUD_NAME: z.string().optional().default(""),
+  CLOUDINARY_API_KEY: z.string().optional().default(""),
+  CLOUDINARY_API_SECRET: z.string().optional().default(""),
   FORMSPREE_ENDPOINT: z.string().url().refine((value) => {
     const endpoint = new URL(value);
     return endpoint.protocol === "https:" &&
@@ -41,7 +44,20 @@ const configSchema = z.object({
   CONTACT_FORM_RECIPIENT: z.string().email().optional().or(z.literal("")).default(""),
 });
 
-const result = configSchema.safeParse(process.env);
+const result = configSchema.superRefine((value, context) => {
+  const cloudinaryValues = [
+    value.CLOUDINARY_CLOUD_NAME,
+    value.CLOUDINARY_API_KEY,
+    value.CLOUDINARY_API_SECRET,
+  ];
+  if (cloudinaryValues.some(Boolean) && cloudinaryValues.some((entry) => !entry)) {
+    context.addIssue({
+      code: "custom",
+      path: ["CLOUDINARY_CLOUD_NAME"],
+      message: "Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET together.",
+    });
+  }
+}).safeParse(process.env);
 if (!result.success) {
   const formatted = result.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("\n");
   throw new Error(`Invalid backend environment:\n${formatted}`);
@@ -49,6 +65,7 @@ if (!result.success) {
 
 export const config = {
   ...result.data,
+  cloudinaryConfigured: Boolean(result.data.CLOUDINARY_CLOUD_NAME && result.data.CLOUDINARY_API_KEY && result.data.CLOUDINARY_API_SECRET),
   GOOGLE_REDIRECT_URI: result.data.GOOGLE_REDIRECT_URI || `${result.data.FRONTEND_URL.replace(/\/$/, "")}/api/auth/google/callback`,
   isProduction: result.data.NODE_ENV === "production",
 };

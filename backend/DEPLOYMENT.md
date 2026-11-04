@@ -14,9 +14,22 @@ Deploy `backend/` as a separate Vercel project with this repository as its Git s
 
 The Express app is exported as the default export from `src/server.js`. Vercel invokes it as a serverless function; it does not open a persistent port there. Normal `npm start` and `npm run dev` still listen on `PORT`. The function timeout is set to 300 seconds, within Vercel Hobby's current maximum.
 
-## Media upload and playback limit
+## Media uploads
 
-Vercel Functions impose a 4.5 MB request-body limit. This backend currently accepts course media uploads up to 25 MB and profile images up to 5 MB, so larger uploads will be rejected by Vercel before reaching Express. The existing media-serving route also buffers its response, so assets larger than Vercel's 4.5 MB response limit cannot be served through that route. This is a Vercel platform limitation, not something `express.raw()` limits or `maxDuration` can override. Supporting larger Neon-backed media on Vercel requires a separate upload/streaming design; do not lower existing limits or migrate media storage as part of this deployment setup. See [Vercel's body-size guidance](https://vercel.com/kb/guide/how-to-bypass-vercel-body-size-limit-serverless-functions).
+Course images, videos, documents, and new profile images upload directly from
+the browser to Cloudinary using short-lived, backend-signed upload parameters.
+Vercel does not proxy the file bytes. Cloudinary's account usage limits and
+supported formats apply; large video uploads use Cloudinary's Upload Widget.
+The backend stores the Cloudinary asset reference and course metadata in Neon,
+and redirects media delivery to Cloudinary.
+
+Set all three Cloudinary credentials below in the backend Vercel project. They
+must be supplied together. The API secret is backend-only and must never be
+added to the frontend project or a `NEXT_PUBLIC_` variable. Apply migration
+`007_cloudinary_media.sql` before deploying this backend version. Deploy the
+new backend before transferring existing media; the previous backend cannot
+serve assets after their Neon file data has been removed. Existing Neon-stored
+assets remain readable until the one-time transfer; new uploads use Cloudinary.
 
 ## Environment variables
 
@@ -37,6 +50,9 @@ Set these in Vercel for **Production**, and add Preview/Development values only 
 | `BREVO_API_KEY` | Required for Brevo email delivery. |
 | `BREVO_SENDER_EMAIL` | Required for Brevo email delivery; must be an approved sender. |
 | `BREVO_SENDER_NAME` | Optional; defaults to `SkillVexa`. |
+| `CLOUDINARY_CLOUD_NAME` | Required for course and profile media uploads. |
+| `CLOUDINARY_API_KEY` | Required for signed uploads and media management. |
+| `CLOUDINARY_API_SECRET` | Required; secret backend-only credential. |
 | `BREVO_CONTACT_EMAIL` | Optional contact-notification recipient when Formspree is not configured. |
 | `CONTACT_FORM_RECIPIENT` | Optional contact-notification recipient when Formspree is not configured. |
 | `FORMSPREE_ENDPOINT` | Optional; HTTPS endpoint of the configured Formspree form. |
@@ -61,6 +77,16 @@ npm run migrate
 
 The migration runner tracks applied SQL filenames in `schema_migrations` and wraps each migration with its tracking insert in a database transaction. Do not run migration commands concurrently with deployment or from every function instance.
 
-For the existing one-time static course media importer, `npm run migrate:course-media` reads images from `client/public`; run it from a full repository checkout (not a Vercel deployment rooted at `backend`). It is not part of build or startup.
+`migrate:cloudinary-media` is a one-time, resumable transfer of existing Neon
+media blobs to Cloudinary. It keeps existing app media URLs and course records
+unchanged. After applying the database migrations and deploying the new backend,
+run it once from a trusted environment with the production `DATABASE_URL` and
+all three Cloudinary credentials set. This ordering keeps existing media
+available throughout deployment. It does not run during Vercel builds.
+
+The existing one-time static course media importer, `npm run migrate:course-media`,
+reads images from `client/public` and stores them in Neon. If those static files
+need importing, run it from a full repository checkout before
+`npm run migrate:cloudinary-media`. Neither command is part of build or startup.
 
 After deployment, check `https://<backend-domain>/api/health`, then verify frontend-origin CORS, authentication, OAuth callback registration, Brevo, and Stripe webhook delivery. Point Stripe's webhook endpoint to `https://<backend-domain>/api/billing/webhook`.

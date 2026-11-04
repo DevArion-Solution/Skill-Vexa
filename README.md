@@ -20,8 +20,10 @@ and media asset metadata.
    values for `DATABASE_URL`, `JWT_SECRET`, and `ADMIN_PASSWORD`. `JWT_SECRET`
    must contain at least 32 characters and the admin password at least 12.
 3. Configure Brevo sender/API credentials for signup verification, password
-   reset, and optional contact notifications. Configure Cloudinary credentials
-   for profile image uploads. Contact email notifications are disabled unless
+   reset, and optional contact notifications. Add all three Cloudinary
+   credentials (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and
+   `CLOUDINARY_API_SECRET`) for course and profile media uploads. Keep the API
+   secret backend-only. Contact email notifications are disabled unless
    `CONTACT_FORM_RECIPIENT` or `BREVO_CONTACT_EMAIL` is set.
 4. To enable Google sign-in, create a Google OAuth web client and set
    `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI`. The
@@ -89,6 +91,15 @@ missing or not a public HTTPS origin.
 The configured admin email is verified and promoted to the `admin` role on
 seed. The password is only set when that account is first created; changing
 `ADMIN_PASSWORD` later does not rotate an existing account's password.
+
+The admin course editor uses simple fields to create sections and lessons,
+attach lesson notes, and upload course covers, videos, and learning files.
+Media bytes upload directly to Cloudinary; Neon stores the course content and
+asset references. Cloudinary account limits apply to uploaded files. After
+applying the new database migration and deploying the new backend, run
+`npm run migrate:cloudinary-media` once from `backend/` to transfer existing
+Neon-stored media while preserving its existing app URLs. This ordering avoids
+interrupting media delivery while the older backend is still running.
 
 ## Free and premium content
 

@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import SuccessCard from "@/components/SuccessCard";
+import CourseVideoPlayer from "@/components/CourseVideoPlayer";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
 
 const sectionTabs = [
@@ -14,20 +15,33 @@ const sectionTabs = [
   { id: "reviews", label: "Reviews" },
 ];
 
-function VideoPreview({ src, alt, className = "" }) {
+function VideoPreview({ src, alt, isVideo = false, disableDownload = false, className = "" }) {
   return (
     <div className={`relative overflow-hidden rounded-2xl ${className}`}>
-      <Image src={src} alt={alt} fill sizes="474px" className="object-cover" />
-      <div className="absolute inset-0 bg-black/10" />
-      <span className="absolute left-1/2 top-1/2 flex h-[72px] w-[72px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 backdrop-blur-[2px] transition-transform duration-300 hover:scale-105">
-        <Image
-          src="/images/course-details/play.svg"
-          alt=""
-          width={72}
-          height={72}
-          className="h-[72px] w-[72px]"
-        />
-      </span>
+      {isVideo ? (
+        <CourseVideoPlayer src={src} disableDownload={disableDownload} className="h-full w-full" />
+      ) : (
+        <>
+          <Image
+            src={src}
+            alt={alt}
+            fill
+            unoptimized={src?.startsWith("/api/media/")}
+            sizes="474px"
+            className="object-cover"
+          />
+          <div className="absolute inset-0 bg-black/10" />
+          <span className="absolute left-1/2 top-1/2 flex h-[72px] w-[72px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 backdrop-blur-[2px] transition-transform duration-300 hover:scale-105">
+            <Image
+              src="/images/course-details/play.svg"
+              alt=""
+              width={72}
+              height={72}
+              className="h-[72px] w-[72px]"
+            />
+          </span>
+        </>
+      )}
     </div>
   );
 }
@@ -41,6 +55,27 @@ export default function CourseDetails({ course: initialCourse }) {
   const [activeNav, setActiveNav] = useState("overview");
   const [howTab, setHowTab] = useState(details.howItWorks.tabs[0].id);
 
+  const uploadedVideo = course.materials?.find((material) =>
+    material.mimeType?.startsWith("video/") || material.resourceType === "video",
+  );
+  const curriculum = Array.isArray(course.curriculum) && course.curriculum.length
+    ? course.curriculum.map((section) => ({
+      ...section,
+      lessons: (Array.isArray(section.items) ? section.items : [])
+        .filter((item) => item.type === "lesson")
+        .map((lesson) => ({ title: lesson.title, icon: "play" })),
+    }))
+    : details.curriculum;
+  const curriculumStats = Array.isArray(course.curriculum) && course.curriculum.length
+    ? {
+      lessons: `${course.curriculum.reduce((count, section) =>
+        count + (Array.isArray(section.items) ? section.items.filter((item) => item.type === "lesson").length : 0), 0)} lessons`,
+      exercises: `${course.curriculum.reduce((count, section) =>
+        count + (Array.isArray(section.items) ? section.items.filter((item) => item.type === "exercise").length : 0), 0)} exercises`,
+      exams: `${course.curriculum.reduce((count, section) =>
+        count + (Array.isArray(section.items) ? section.items.filter((item) => item.type === "exam" || item.type === "practice").length : 0), 0)} exams`,
+    }
+    : details.curriculumStats;
   const howContent = details.howItWorks.tabs.find((tab) => tab.id === howTab);
   const rowOne = siteConfig.stories.items.slice(0, 8);
   const rowTwo = siteConfig.stories.items.slice(8, 16);
@@ -100,7 +135,7 @@ export default function CourseDetails({ course: initialCourse }) {
                 </div>
 
                 <h1 className="mt-3 max-w-[530px] font-display text-[32px] font-semibold leading-[1.25] text-[#0F172A] sm:text-4xl lg:text-[48px] lg:leading-[60px]">
-                  {course.headline}
+                  {course.headline || course.title}
                 </h1>
                 <p className="mt-3 max-w-[530px] text-base leading-6 text-[#636363]">
                   {course.heroDescription || course.description}
@@ -161,13 +196,14 @@ export default function CourseDetails({ course: initialCourse }) {
             </div>
 
             <Reveal>
-              <div className="relative h-[240px] overflow-hidden rounded-3xl sm:h-[320px] lg:h-[397px]">
+              <div className="relative h-[240px] overflow-hidden rounded-3xl bg-[#F1F5F9] sm:h-[320px] lg:h-[397px]">
                 <Image
-                  src={course.heroImage}
+                  src={course.image || course.heroImage || "/images/course-details/hero.png"}
                   alt={course.title}
                   fill
+                  unoptimized={(course.heroImage || course.image)?.startsWith("/api/media/")}
                   sizes="567px"
-                  className="object-cover"
+                  className="object-contain"
                   priority
                 />
               </div>
@@ -398,13 +434,13 @@ export default function CourseDetails({ course: initialCourse }) {
               <Reveal>
                 <div className="rounded-xl bg-[#F8FAFC] px-4 py-6 shadow-[0_0_12px_rgba(0,0,0,0.12)] sm:px-8 sm:py-6">
                   <div className="flex flex-wrap gap-x-10 gap-y-2 text-2xl leading-9 font-medium text-[#161616]">
-                    <span>{details.curriculumStats.lessons}</span>
-                    <span>{details.curriculumStats.exercises}</span>
-                    <span>{details.curriculumStats.exams}</span>
+                    <span>{curriculumStats.lessons}</span>
+                    <span>{curriculumStats.exercises}</span>
+                    <span>{curriculumStats.exams}</span>
                   </div>
                   <div className="mt-4 h-px bg-[#EFEFEF]" />
 
-                  {details.curriculum.map((section, index) => {
+                  {curriculum.map((section, index) => {
                     const isOpen = openSection === index;
                     return (
                       <div key={section.title} className={index === 0 ? "mt-6" : "mt-5"}>
@@ -484,8 +520,10 @@ export default function CourseDetails({ course: initialCourse }) {
 
               <Reveal>
                 <VideoPreview
-                  src={course.previewImage}
+                  src={uploadedVideo?.url || course.previewImage || "/images/course-details/preview-1.png"}
                   alt={`${course.title} preview`}
+                  isVideo={Boolean(uploadedVideo)}
+                  disableDownload={uploadedVideo?.downloadDisabled === true}
                   className="h-[220px] sm:h-[293px]"
                 />
               </Reveal>

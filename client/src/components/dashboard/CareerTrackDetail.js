@@ -32,7 +32,7 @@ function ElectivePicker({ open, onClose, onPick, exclude, courses }) {
             <li key={course.id}>
               <button type="button" onClick={() => onPick(course.id)} className="flex w-full items-center gap-3 rounded-[10px] border border-[#E5E7EB] p-2.5 text-left hover:border-[#2563EB]">
                 <span className="relative h-12 w-16 shrink-0 overflow-hidden rounded-[6px] bg-[#1E293B]">
-                  <Image src={course.image} alt="" fill sizes="64px" className="object-cover" />
+                  <Image src={course.image} alt="" fill unoptimized={course.image?.startsWith("/api/media/")} sizes="64px" className="object-cover" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] font-semibold">{course.title}</span>

@@ -13,8 +13,9 @@ export default function DashboardCourseCard({ course }) {
           src={course.image || "/images/logo.svg"}
           alt={course.title}
           fill
+          unoptimized={course.image?.startsWith("/api/media/")}
           sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 300px"
-          className="object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+          className="object-contain transition-transform duration-500"
         />
         <span className="absolute right-3 top-3 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
           <TechIcon name={course.technology} className="h-6 w-6" />

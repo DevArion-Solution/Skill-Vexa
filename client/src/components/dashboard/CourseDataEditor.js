@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 const field = "w-full rounded-[6px] border border-[#D5D9DF] bg-white px-3 py-2.5 text-sm outline-none focus:border-[#2563EB]";
 const button = "rounded-[6px] border border-[#D5D9DF] px-3 py-2 text-sm font-semibold hover:bg-[#F8FAFC] disabled:opacity-50";
@@ -25,7 +25,10 @@ export default function CourseDataEditor({
 }) {
   const [uploadLessonId, setUploadLessonId] = useState("");
   const [setAsCourseImage, setSetAsCourseImage] = useState(false);
+  const [disableVideoDownload, setDisableVideoDownload] = useState(false);
   const [lessonSequence, setLessonSequence] = useState(0);
+  const fileInputRef = useRef(null);
+  const uploadOptionsRef = useRef(null);
   const lessonIdPrefix = useId().replaceAll(":", "");
   const sections = Array.isArray(value.curriculum)
     ? value.curriculum.map((section) => ({ ...section, items: Array.isArray(section.items) ? section.items : [] }))
@@ -36,6 +39,25 @@ export default function CourseDataEditor({
       .map((item) => ({ ...item, sectionTitle: section.title })),
   );
   const updateField = (name, nextValue) => onChange({ ...value, [name]: nextValue });
+
+  function chooseFile(options) {
+    const input = fileInputRef.current;
+    if (!input || uploadingMedia || !canManageMedia) return;
+    uploadOptionsRef.current = options;
+    input.accept = options.imageOnly
+      ? "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+      : "image/jpeg,image/png,image/webp,video/mp4,video/webm,application/pdf,application/zip,.jpg,.jpeg,.png,.webp,.mp4,.webm,.pdf,.zip,.docx,.xlsx,.pptx,.txt";
+    input.value = "";
+    input.click();
+  }
+
+  function handleFileChange(event) {
+    const file = event.target.files?.[0];
+    const options = uploadOptionsRef.current;
+    uploadOptionsRef.current = null;
+    event.target.value = "";
+    if (file && options) onUpload({ ...options, file });
+  }
 
   function updateCurriculum(update) {
     const nextSections = update(sections).map((section, index) => ({
@@ -135,7 +157,7 @@ export default function CourseDataEditor({
             </p>
             {!canManageMedia ? <p className="mt-1 text-xs text-[#748190]">Save your course changes before uploading.</p> : null}
           </div>
-          <button type="button" disabled={uploadingMedia || !canManageMedia} onClick={() => onUpload({ imageOnly: true, setCourseImage: true })} className={button}>
+          <button type="button" disabled={uploadingMedia || !canManageMedia} onClick={() => chooseFile({ imageOnly: true, setCourseImage: true })} className={button}>
             {uploadingMedia ? "Uploading…" : value.image ? "Replace cover image" : "Choose cover image"}
           </button>
         </div>
@@ -194,12 +216,27 @@ export default function CourseDataEditor({
           <input type="checkbox" checked={setAsCourseImage} onChange={(event) => setSetAsCourseImage(event.target.checked)} />
           Use an uploaded image as the course cover
         </label>
-        <button type="button" disabled={uploadingMedia || !canManageMedia} onClick={() => onUpload({
+        <label className="flex items-start gap-2 text-xs">
+          <input type="checkbox" checked={disableVideoDownload} onChange={(event) => setDisableVideoDownload(event.target.checked)} className="mt-0.5" />
+          <span>
+            Disable video download controls for this upload
+            <span className="mt-1 block text-[#748190]">This hides download controls and links in the course player; it cannot prevent someone from capturing a video delivered to their browser.</span>
+          </span>
+        </label>
+        <button type="button" disabled={uploadingMedia || !canManageMedia} onClick={() => chooseFile({
           itemId: uploadLessonId,
           setCourseImage: setAsCourseImage,
+          disableDownload: disableVideoDownload,
         })} className={button}>
           {uploadingMedia ? "Uploading…" : "Choose video or file"}
         </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,application/pdf,application/zip,.jpg,.jpeg,.png,.webp,.mp4,.webm,.pdf,.zip,.docx,.xlsx,.pptx,.txt"
+          className="hidden"
+          onChange={handleFileChange}
+        />
         {!canManageMedia ? <p className="text-xs text-[#748190]">Save your course changes before uploading or removing files.</p> : null}
         {mediaItems.length ? (
           <ul className="divide-y divide-[#EEF0F3]">

@@ -9,13 +9,14 @@ export default function CourseCard({ course, float = false }) {
         float ? "animate-float-y" : ""
       }`}
     >
-      <div className="relative h-[220px] sm:h-[247px] overflow-hidden rounded-2xl">
+      <div className="relative h-[220px] overflow-hidden rounded-2xl bg-[#F1F5F9] sm:h-[247px]">
         <Image
           src={course.image || "/images/logo.svg"}
           alt={course.title}
           fill
+          unoptimized={course.image?.startsWith("/api/media/")}
           sizes="(max-width: 768px) 100vw, 409px"
-          className="object-cover transition-transform duration-500 group-hover:scale-105"
+          className="object-contain transition-transform duration-500"
         />
       </div>
 

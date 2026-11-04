@@ -298,6 +298,7 @@ export function LearningPathWizard({ open, onClose, onCreate }) {
                       src={course.image}
                       alt=""
                       fill
+                      unoptimized={course.image?.startsWith("/api/media/")}
                       sizes="80px"
                       className="object-cover"
                     />

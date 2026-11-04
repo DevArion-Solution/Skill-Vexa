@@ -26,6 +26,7 @@ import {
 import { sendEmail } from "./services/mail.js";
 import { beginGoogleAuthorization, exchangeGoogleAuthorizationCode, GOOGLE_STATE_COOKIE, verifyGoogleAuthorizationState } from "./services/googleOAuth.js";
 import { createBillingPortalSession, createCheckoutSession, getBillingSummary, hasActivePaidSubscription, processStripeWebhook } from "./services/billing.js";
+import { cloudinaryMediaMetadata, cloudinarySignature, deleteCloudinaryAsset, getCloudinaryAsset } from "./services/cloudinary.js";
 
 const app = express();
 const allowedOrigins = new Set([
@@ -196,6 +197,46 @@ async function storeMedia({ queryable = pool, ownerId, courseType = null, course
   };
 }
 
+async function storeCloudinaryMedia({ queryable = pool, ownerId, courseType, courseSlug, metadata }) {
+  const id = randomUUID();
+  const result = await queryable.query(
+    `INSERT INTO media_assets(
+       id, owner_id, public_id, secure_url, provider_url, resource_type, file_name,
+       mime_type, byte_size, sha256, content, course_type, course_slug, storage_provider
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, NULL, $10, $11, 'cloudinary')
+     ON CONFLICT (public_id) DO UPDATE SET file_name = EXCLUDED.file_name
+       WHERE media_assets.storage_provider = 'cloudinary'
+         AND media_assets.course_type IS NOT DISTINCT FROM EXCLUDED.course_type
+         AND media_assets.course_slug IS NOT DISTINCT FROM EXCLUDED.course_slug
+     RETURNING id, secure_url, file_name, mime_type, byte_size, resource_type, created_at`,
+    [
+      id,
+      ownerId,
+      metadata.publicId,
+      `/api/media/${id}`,
+      metadata.secureUrl,
+      metadata.resourceType,
+      metadata.fileName,
+      metadata.mimeType,
+      metadata.byteSize,
+      courseType,
+      courseSlug,
+    ],
+  );
+  if (!result.rowCount) throw new HttpError(409, "This Cloudinary file is already attached elsewhere.", "MEDIA_IN_USE");
+  const asset = result.rows[0];
+  return {
+    id: asset.id,
+    url: `/api/media/${asset.id}`,
+    fileName: asset.file_name,
+    mimeType: asset.mime_type,
+    byteSize: Number(asset.byte_size),
+    resourceType: asset.resource_type,
+    createdAt: asset.created_at,
+  };
+}
+
 app.get("/api/health", asyncHandler(async (_req, res) => {
   await pool.query("SELECT 1");
   res.json({ status: "ok", database: "connected" });
@@ -338,7 +379,8 @@ app.post("/api/auth/avatar", authenticate, asyncHandler(async (req, res) => {
   const assetId = uuidParam(req.body?.assetId, "media asset id");
   const asset = await pool.query(
     `SELECT secure_url FROM media_assets
-     WHERE id = $1 AND owner_id = $2 AND resource_type = 'image' AND content IS NOT NULL`,
+     WHERE id = $1 AND owner_id = $2 AND resource_type = 'image'
+       AND (content IS NOT NULL OR storage_provider = 'cloudinary')`,
     [assetId, req.user.id],
   );
   if (!asset.rowCount) throw new HttpError(404, "Verified profile image not found.", "MEDIA_NOT_FOUND");
@@ -690,6 +732,9 @@ app.post("/api/career-quiz/submissions", contactLimit, asyncHandler(async (req, 
 }));
 
 app.post("/api/uploads/profile", authenticate, express.raw({ type: "application/octet-stream", limit: "5mb" }), asyncHandler(async (req, res) => {
+  if (config.cloudinaryConfigured) {
+    throw new HttpError(400, "Use the signed Cloudinary uploader for profile images.", "CLOUDINARY_UPLOAD_REQUIRED");
+  }
   const upload = readUpload(req, 5_000_000);
   if (!upload.mimeType.startsWith("image/")) {
     throw new HttpError(400, "Choose a JPG, PNG, or WebP profile image.", "INVALID_FILE");
@@ -702,7 +747,150 @@ app.post("/api/uploads/profile", authenticate, express.raw({ type: "application/
   res.status(201).json({ asset });
 }));
 
+function getProfileUploadFolder(userId) {
+  if (!config.cloudinaryConfigured) {
+    throw new HttpError(503, "Cloudinary is not configured. Add its three backend environment variables.", "CLOUDINARY_NOT_CONFIGURED");
+  }
+  return `skillvexa/profiles/${userId}`;
+}
+
+app.get("/api/uploads/profile/upload-config", authenticate, asyncHandler(async (req, res) => {
+  res.json({
+    cloudName: config.CLOUDINARY_CLOUD_NAME,
+    apiKey: config.CLOUDINARY_API_KEY,
+    folder: getProfileUploadFolder(req.user.id),
+  });
+}));
+
+app.post("/api/uploads/profile/signature", authenticate, asyncHandler(async (req, res) => {
+  const folder = getProfileUploadFolder(req.user.id);
+  const params = req.body?.paramsToSign;
+  const timestamp = Number(params?.timestamp);
+  if (
+    params?.folder !== folder ||
+    !String(params?.public_id || "").startsWith(`${folder}/`) ||
+    !Number.isInteger(timestamp) ||
+    Math.abs(Math.floor(Date.now() / 1000) - timestamp) > 3600
+  ) {
+    throw new HttpError(400, "Cloudinary upload parameters are invalid or expired.", "INVALID_UPLOAD_PARAMETERS");
+  }
+  res.json({ signature: cloudinarySignature(params) });
+}));
+
+app.post("/api/uploads/profile/complete", authenticate, asyncHandler(async (req, res) => {
+  const folder = getProfileUploadFolder(req.user.id);
+  const cloudAsset = await getCloudinaryAsset(req.body?.publicId, "image");
+  const metadata = cloudinaryMediaMetadata(cloudAsset, folder);
+  const asset = await storeCloudinaryMedia({
+    ownerId: req.user.id,
+    courseType: null,
+    courseSlug: null,
+    metadata,
+  });
+  res.status(201).json({ asset });
+}));
+
+async function getCourseUploadContext(typeValue, slug) {
+  if (!config.cloudinaryConfigured) {
+    throw new HttpError(503, "Cloudinary is not configured. Add its three backend environment variables.", "CLOUDINARY_NOT_CONFIGURED");
+  }
+  const type = routeParam(typeValue, "content type");
+  if (!["course", "public-course"].includes(type)) {
+    throw new HttpError(400, "Media can only be attached to a course.", "INVALID_CONTENT_TYPE");
+  }
+  const result = await pool.query(
+    "SELECT id, data FROM content_items WHERE content_type = $1 AND slug = $2",
+    [type, slug],
+  );
+  if (!result.rowCount) throw new HttpError(404, "Save the course before uploading materials.", "COURSE_NOT_FOUND");
+  return {
+    type,
+    course: result.rows[0],
+    folder: `skillvexa/courses/${result.rows[0].id}`,
+  };
+}
+
+app.get("/api/admin/content/:type/:slug/media/upload-config", authenticate, requireAdmin, asyncHandler(async (req, res) => {
+  const { folder } = await getCourseUploadContext(req.params.type, req.params.slug);
+  res.json({
+    cloudName: config.CLOUDINARY_CLOUD_NAME,
+    apiKey: config.CLOUDINARY_API_KEY,
+    folder,
+  });
+}));
+
+app.post("/api/admin/content/:type/:slug/media/signature", authenticate, requireAdmin, asyncHandler(async (req, res) => {
+  const { folder } = await getCourseUploadContext(req.params.type, req.params.slug);
+  const params = req.body?.paramsToSign;
+  const timestamp = Number(params?.timestamp);
+  if (
+    params?.folder !== folder ||
+    !Number.isInteger(timestamp) ||
+    Math.abs(Math.floor(Date.now() / 1000) - timestamp) > 3600
+  ) {
+    throw new HttpError(400, "Cloudinary upload parameters are invalid or expired.", "INVALID_UPLOAD_PARAMETERS");
+  }
+  res.json({ signature: cloudinarySignature(params) });
+}));
+
+app.post("/api/admin/content/:type/:slug/media/complete", authenticate, requireAdmin, asyncHandler(async (req, res) => {
+  const { type, folder } = await getCourseUploadContext(req.params.type, req.params.slug);
+  const { publicId, resourceType, itemId, setCourseImage, disableDownload = false } = req.body || {};
+  const cloudAsset = await getCloudinaryAsset(publicId, resourceType);
+  const metadata = cloudinaryMediaMetadata(cloudAsset, folder);
+  if (typeof disableDownload !== "boolean" || (disableDownload && metadata.resourceType !== "video")) {
+    throw new HttpError(400, "Download controls can only be disabled for video uploads.", "INVALID_MEDIA_OPTIONS");
+  }
+  const result = await inTransaction(async (client) => {
+    const lockedCourse = await client.query(
+      "SELECT data FROM content_items WHERE content_type = $1 AND slug = $2 FOR UPDATE",
+      [type, req.params.slug],
+    );
+    if (!lockedCourse.rowCount) throw new HttpError(404, "Course not found.", "NOT_FOUND");
+    const data = lockedCourse.rows[0].data;
+    const materials = Array.isArray(data.materials) ? data.materials : [];
+    if (itemId && !data.curriculum?.some((section) =>
+      section.items?.some((item) => item.id === itemId && item.type === "lesson")
+    )) {
+      throw new HttpError(400, "Choose a lesson in this course for the uploaded material.", "INVALID_LESSON");
+    }
+    if (setCourseImage && metadata.resourceType !== "image") {
+      throw new HttpError(400, "Only an image can be used as the course card image.", "INVALID_MEDIA");
+    }
+    const asset = await storeCloudinaryMedia({
+      queryable: client,
+      ownerId: req.user.id,
+      courseType: type,
+      courseSlug: req.params.slug,
+      metadata,
+    });
+    const material = {
+      ...asset,
+      ...(itemId ? { itemId } : {}),
+      ...(metadata.resourceType === "video" ? { downloadDisabled: disableDownload } : {}),
+    };
+    const updatedMaterials = materials.some((entry) => entry.id === asset.id)
+      ? materials.map((entry) => entry.id === asset.id ? material : entry)
+      : [...materials, material];
+    const updatedData = {
+      ...data,
+      materials: updatedMaterials,
+      ...(setCourseImage ? { image: asset.url } : {}),
+    };
+    await client.query(
+      `UPDATE content_items SET data = $1::jsonb, updated_at = now()
+       WHERE content_type = $2 AND slug = $3`,
+      [JSON.stringify(updatedData), type, req.params.slug],
+    );
+    return { asset: material, data: updatedData };
+  });
+  res.status(201).json(result);
+}));
+
 app.post("/api/admin/content/:type/:slug/media", authenticate, requireAdmin, express.raw({ type: "application/octet-stream", limit: "25mb" }), asyncHandler(async (req, res) => {
+  if (config.cloudinaryConfigured) {
+    throw new HttpError(400, "Use the signed Cloudinary uploader for course materials.", "CLOUDINARY_UPLOAD_REQUIRED");
+  }
   const type = routeParam(req.params.type, "content type");
   const slug = req.params.slug;
   if (!["course", "public-course"].includes(type)) {
@@ -748,8 +936,8 @@ app.delete("/api/admin/content/:type/:slug/media/:id", authenticate, requireAdmi
   const slug = req.params.slug;
   const updatedData = await inTransaction(async (client) => {
     const asset = await client.query(
-      `SELECT secure_url FROM media_assets
-       WHERE id = $1 AND course_type = $2 AND course_slug = $3 AND content IS NOT NULL
+      `SELECT secure_url, public_id, resource_type, storage_provider FROM media_assets
+       WHERE id = $1 AND course_type = $2 AND course_slug = $3
        FOR UPDATE`,
       [id, type, slug],
     );
@@ -781,8 +969,14 @@ app.delete("/api/admin/content/:type/:slug/media/:id", authenticate, requireAdmi
       if (references.rowCount) {
         throw new HttpError(409, "This file is still referenced by another course.", "MEDIA_IN_USE");
       }
+      if (asset.rows[0].storage_provider === "cloudinary") {
+        await deleteCloudinaryAsset(asset.rows[0].public_id, asset.rows[0].resource_type);
+      }
       await client.query("DELETE FROM media_assets WHERE id = $1", [id]);
       return withoutMaterial;
+    }
+    if (asset.rows[0].storage_provider === "cloudinary") {
+      await deleteCloudinaryAsset(asset.rows[0].public_id, asset.rows[0].resource_type);
     }
     await client.query("DELETE FROM media_assets WHERE id = $1", [id]);
     return data;
@@ -793,7 +987,7 @@ app.delete("/api/admin/content/:type/:slug/media/:id", authenticate, requireAdmi
 app.get("/api/media/:id", optionalAuthenticate, asyncHandler(async (req, res) => {
   const id = uuidParam(req.params.id, "media asset id");
   const result = await pool.query(
-    `SELECT m.secure_url, m.file_name, m.mime_type, m.byte_size, m.sha256, m.content,
+    `SELECT m.secure_url, m.provider_url, m.file_name, m.mime_type, m.byte_size, m.sha256, m.content, m.storage_provider,
        (
          m.owner_id = $2::uuid OR
          EXISTS (SELECT 1 FROM users u WHERE u.avatar_url = m.secure_url) OR
@@ -803,7 +997,7 @@ app.get("/api/media/:id", optionalAuthenticate, asyncHandler(async (req, res) =>
          ) OR $3
        ) AS can_read
      FROM media_assets m
-     WHERE m.id = $1 AND m.content IS NOT NULL`,
+     WHERE m.id = $1 AND (m.content IS NOT NULL OR m.storage_provider = 'cloudinary')`,
     [id, req.user?.id || null, req.user?.role === "admin"],
   );
   if (!result.rowCount || !result.rows[0].can_read) {
@@ -811,6 +1005,10 @@ app.get("/api/media/:id", optionalAuthenticate, asyncHandler(async (req, res) =>
   }
 
   const asset = result.rows[0];
+  if (asset.storage_provider === "cloudinary") {
+    res.setHeader("Cache-Control", "private, max-age=0, must-revalidate");
+    return res.redirect(302, asset.provider_url);
+  }
   const size = Number(asset.byte_size);
   const etag = `"${asset.sha256}"`;
   res.setHeader("ETag", etag);
@@ -886,13 +1084,24 @@ app.put("/api/admin/content/:type/:slug", authenticate, requireAdmin, asyncHandl
 
 app.delete("/api/admin/content/:type/:slug", authenticate, requireAdmin, asyncHandler(async (req, res) => {
   const type = routeParam(req.params.type, "content type");
-  const enrolled = await pool.query(
-    "SELECT 1 FROM enrollments WHERE content_type = $1 AND content_slug = $2 LIMIT 1",
-    [type, req.params.slug],
-  );
-  if (enrolled.rowCount) throw new HttpError(409, "Content with active learner enrollments cannot be deleted.", "CONTENT_IN_USE");
-  const result = await pool.query("DELETE FROM content_items WHERE content_type = $1 AND slug = $2", [type, req.params.slug]);
-  if (!result.rowCount) throw new HttpError(404, "Content not found.", "NOT_FOUND");
+  await inTransaction(async (client) => {
+    const enrolled = await client.query(
+      "SELECT 1 FROM enrollments WHERE content_type = $1 AND content_slug = $2 LIMIT 1",
+      [type, req.params.slug],
+    );
+    if (enrolled.rowCount) throw new HttpError(409, "Content with active learner enrollments cannot be deleted.", "CONTENT_IN_USE");
+    const assets = await client.query(
+      `SELECT public_id, resource_type FROM media_assets
+       WHERE course_type = $1 AND course_slug = $2 AND storage_provider = 'cloudinary'
+       FOR UPDATE`,
+      [type, req.params.slug],
+    );
+    for (const asset of assets.rows) {
+      await deleteCloudinaryAsset(asset.public_id, asset.resource_type);
+    }
+    const result = await client.query("DELETE FROM content_items WHERE content_type = $1 AND slug = $2", [type, req.params.slug]);
+    if (!result.rowCount) throw new HttpError(404, "Content not found.", "NOT_FOUND");
+  });
   res.status(204).end();
 }));
 

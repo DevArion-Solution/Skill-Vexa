@@ -55,7 +55,7 @@ function PathView({ path, onRecreate, onDelete }) {
             </span>
             <Link href={`/admin/courses/${course.id}`} className="flex min-w-0 flex-1 items-center gap-4 rounded-[12px] bg-white p-3 shadow-[0_4px_14px_rgba(15,23,42,0.08)] transition-shadow hover:shadow-[0_10px_28px_rgba(15,23,42,0.14)]">
               <span className="relative h-16 w-24 shrink-0 overflow-hidden rounded-[8px] bg-[#1E293B]">
-                <Image src={course.image} alt="" fill sizes="96px" className="object-cover" />
+                <Image src={course.image} alt="" fill unoptimized={course.image?.startsWith("/api/media/")} sizes="96px" className="object-cover" />
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#748190]">Course</p>

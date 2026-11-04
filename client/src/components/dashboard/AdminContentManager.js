@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Script from "next/script";
 import { apiRequest } from "@/lib/api";
 import { notifyApiContentChanged } from "@/lib/useApiContent";
 import { PageContainer } from "@/components/dashboard/DashboardShell";
@@ -171,7 +170,6 @@ function ContentManager() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
-  const [cloudinaryReady, setCloudinaryReady] = useState(false);
   const [mediaAction, setMediaAction] = useState("");
   const [hasUnsavedCourseChanges, setHasUnsavedCourseChanges] = useState(false);
   const [error, setError] = useState("");
@@ -267,17 +265,31 @@ function ContentManager() {
     await load();
   }
 
-  async function uploadMedia({ itemId = "", setCourseImage = false, imageOnly = false } = {}) {
+  async function uploadMedia({ file, itemId = "", setCourseImage = false, imageOnly = false } = {}) {
     if (!selected) {
       setError("Save the course before uploading its materials.");
       return;
     }
-    if (!cloudinaryReady || !window.cloudinary) {
-      setError("The secure upload window is still loading. Please try again in a moment.");
+    if (!(file instanceof File)) {
+      setError("Choose a file to upload.");
       return;
     }
     if (hasUnsavedCourseChanges) {
       setError("Save your course changes before uploading or removing files.");
+      return;
+    }
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    const imageFormats = ["jpg", "jpeg", "png", "webp"];
+    const resourceType = imageFormats.includes(extension)
+      ? "image"
+      : ["mp4", "webm"].includes(extension)
+        ? "video"
+        : "raw";
+    const allowedFormats = imageOnly
+      ? imageFormats
+      : [...imageFormats, "mp4", "webm", "pdf", "zip", "docx", "xlsx", "pptx", "txt"];
+    if (!allowedFormats.includes(extension)) {
+      setError(`Choose one of these supported file types: ${allowedFormats.join(", ")}.`);
       return;
     }
     setUploadingMedia(true);
@@ -286,61 +298,51 @@ function ContentManager() {
     try {
       const basePath = `/api/admin/content/${encodeURIComponent(type)}/${encodeURIComponent(selected)}/media`;
       const { cloudName, apiKey, folder } = await apiRequest(`${basePath}/upload-config`);
-      const widget = window.cloudinary.createUploadWidget({
-        cloudName,
-        apiKey,
-        folder,
-        resourceType: imageOnly ? "image" : "auto",
-        sources: ["local"],
-        multiple: false,
-        clientAllowedFormats: imageOnly
-          ? ["jpg", "jpeg", "png", "webp"]
-          : ["jpg", "jpeg", "png", "webp", "mp4", "webm", "pdf", "zip", "docx", "xlsx", "pptx", "txt"],
-        uploadSignature: (callback, paramsToSign) => {
-          apiRequest(`${basePath}/signature`, {
-            method: "POST",
-            body: JSON.stringify({ paramsToSign }),
-          })
-            .then(({ signature }) => callback(signature))
-            .catch((requestError) => {
-              setError(requestError.message);
-              callback("");
-            });
-        },
-      }, async (widgetError, result) => {
-        if (widgetError) {
-          setError(widgetError.message || "Cloudinary could not upload this file.");
-          setUploadingMedia(false);
-          return;
-        }
-        if (result?.event === "success") {
-          try {
-            const info = result.info;
-            const { data: updatedData } = await apiRequest(`${basePath}/complete`, {
-              method: "POST",
-              body: JSON.stringify({
-                publicId: info.public_id,
-                resourceType: info.resource_type,
-                itemId,
-                setCourseImage,
-              }),
-            });
-            setData(JSON.stringify(updatedData, null, 2));
-            notifyApiContentChanged(type);
-            setMessage("File uploaded securely to Cloudinary.");
-            await load();
-          } catch (requestError) {
-            setError(requestError.message);
-          } finally {
-            setUploadingMedia(false);
-          }
-        } else if (result?.event === "close") {
-          setUploadingMedia(false);
-        }
+      const timestamp = Math.floor(Date.now() / 1000);
+      const publicId = `${folder}/${crypto.randomUUID()}`;
+      const paramsToSign = { folder, public_id: publicId, timestamp };
+      const { signature } = await apiRequest(`${basePath}/signature`, {
+        method: "POST",
+        body: JSON.stringify({ paramsToSign }),
       });
-      widget.open();
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("api_key", apiKey);
+      formData.append("folder", folder);
+      formData.append("public_id", publicId);
+      formData.append("timestamp", String(timestamp));
+      formData.append("signature", signature);
+
+      let uploadResponse;
+      try {
+        uploadResponse = await fetch(
+          `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${resourceType}/upload`,
+          { method: "POST", body: formData },
+        );
+      } catch (requestError) {
+        throw new Error(requestError instanceof Error ? requestError.message : "Cloudinary could not be reached.");
+      }
+      const cloudAsset = await uploadResponse.json().catch(() => null);
+      if (!uploadResponse.ok || typeof cloudAsset?.public_id !== "string") {
+        throw new Error(cloudAsset?.error?.message || "Cloudinary could not upload this file.");
+      }
+      const { data: updatedData } = await apiRequest(`${basePath}/complete`, {
+        method: "POST",
+        body: JSON.stringify({
+          publicId: cloudAsset.public_id,
+          resourceType: cloudAsset.resource_type,
+          itemId,
+          setCourseImage,
+          disableDownload: disableDownload && resourceType === "video",
+        }),
+      });
+      setData(JSON.stringify(updatedData, null, 2));
+      notifyApiContentChanged(type);
+      setMessage("File uploaded securely to Cloudinary.");
+      await load();
     } catch (requestError) {
       setError(requestError.message);
+    } finally {
       setUploadingMedia(false);
     }
   }
@@ -447,12 +449,6 @@ function ContentManager() {
         </label>
         {["course", "public-course"].includes(type) ? (
           <>
-            <Script
-              src="https://upload-widget.cloudinary.com/latest/global/all.js"
-              strategy="afterInteractive"
-              onReady={() => setCloudinaryReady(true)}
-              onError={() => setError("Cloudinary's secure upload window could not be loaded. Check your connection and try again.")}
-            />
             <CourseDataEditor
               key={`${type}-${selected || "new"}`}
               value={parsedData}

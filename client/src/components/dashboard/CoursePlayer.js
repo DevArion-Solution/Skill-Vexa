@@ -15,6 +15,7 @@ import {
   FiPlayCircle,
 } from "react-icons/fi";
 import { TbPin } from "react-icons/tb";
+import CourseVideoPlayer from "@/components/CourseVideoPlayer";
 import { FocusTopBar } from "@/components/dashboard/DashboardShell";
 import { useStoredValue } from "@/lib/useStoredValue";
 import { useApiConfig, useApiContent } from "@/lib/useApiContent";
@@ -27,13 +28,20 @@ function itemIcon(item) {
 
 function VideoStage({ course, item }) {
   const video = course.materials?.find((material) =>
-    material.mimeType?.startsWith("video/") && (!material.itemId || material.itemId === item.id),
+    (material.mimeType?.startsWith("video/") || material.resourceType === "video") &&
+    (!material.itemId || material.itemId === item.id),
   );
-  const src = item.videoUrl || video?.url;
+  const src = video?.url || item.videoUrl;
   return (
-    <div className="grid aspect-video w-full place-items-center overflow-hidden bg-[#0B1220]">
+    <div className="aspect-video w-full overflow-hidden bg-[#0B1220]">
       {src ? (
-        <video key={src} src={src} poster={course.image || undefined} controls preload="metadata" className="h-full w-full object-contain" />
+        <CourseVideoPlayer
+          key={src}
+          src={src}
+          poster={course.image || course.heroImage || undefined}
+          disableDownload={video?.downloadDisabled === true}
+          className="h-full w-full"
+        />
       ) : (
         <div className="px-6 text-center text-white">
           <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-white/60">{course.title}</p>
@@ -253,10 +261,17 @@ export default function CoursePlayer({ courseId }) {
                   <ul className="space-y-3">
                     {currentMaterials.map((material) => (
                       <li key={material.id || material.url}>
-                        <a href={material.url} download={material.fileName} className="inline-flex items-center gap-2.5 text-[15px] text-[#0F172A] hover:text-[#2563EB]">
-                          <FiFileText className="h-5 w-5 text-[#DC2626]" /> {material.fileName}
-                          <FiDownload className="h-4 w-4" />
-                        </a>
+                        {material.resourceType === "video" && material.downloadDisabled ? (
+                          <span className="inline-flex items-center gap-2.5 text-[15px] text-[#0F172A]">
+                            <FiFileText className="h-5 w-5 text-[#DC2626]" /> {material.fileName}
+                            <span className="text-xs text-[#748190]">Download disabled</span>
+                          </span>
+                        ) : (
+                          <a href={material.url} download={material.fileName} className="inline-flex items-center gap-2.5 text-[15px] text-[#0F172A] hover:text-[#2563EB]">
+                            <FiFileText className="h-5 w-5 text-[#DC2626]" /> {material.fileName}
+                            <FiDownload className="h-4 w-4" />
+                          </a>
+                        )}
                       </li>
                     ))}
                   </ul>
