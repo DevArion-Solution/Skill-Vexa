@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FiCheck,
   FiChevronDown,
@@ -18,7 +18,8 @@ import { TbPin } from "react-icons/tb";
 import CourseVideoPlayer from "@/components/CourseVideoPlayer";
 import { FocusTopBar } from "@/components/dashboard/DashboardShell";
 import { useStoredValue } from "@/lib/useStoredValue";
-import { useApiConfig, useApiContent } from "@/lib/useApiContent";
+import { useApiContent } from "@/lib/useApiContent";
+import { apiRequest } from "@/lib/api";
 
 function itemIcon(item) {
   if (item.type === "lesson") return <FiPlayCircle className="h-4 w-4" />;
@@ -33,91 +34,370 @@ function VideoStage({ course, item }) {
   );
   const src = video?.url || item.videoUrl;
   return (
-    <div className="aspect-video w-full overflow-hidden bg-[#0B1220]">
-      {src ? (
-        <CourseVideoPlayer
-          key={src}
-          src={src}
-          poster={course.image || course.heroImage || undefined}
-          disableDownload={video?.downloadDisabled === true}
-          className="h-full w-full"
-        />
-      ) : (
-        <div className="px-6 text-center text-white">
-          <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-white/60">{course.title}</p>
-          <p className="mt-3 text-[22px] font-semibold">{item.title}</p>
-          <p className="mt-2 text-[14px] text-white/70">A video lesson has not been uploaded for this lesson yet.</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ExerciseStage({ item, questions }) {
-  const question = questions.length ? questions[item.index % questions.length] : null;
-  const [picked, setPicked] = useState(null);
-  const [checked, setChecked] = useState(false);
-  if (!question) {
-    return <div className="grid min-h-[360px] place-items-center bg-white p-8 text-center text-sm text-[#748190]">No exercise questions are available for this course yet.</div>;
-  }
-  return (
-    <div className="min-h-[360px] bg-white p-6 sm:p-10">
-      <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[#748190]">{item.title} · {item.meta}</p>
-      <p className="mt-3 text-[18px] font-semibold text-[#0F172A]">{question.question}</p>
-      <ul className="mt-5 space-y-2.5">
-        {question.options.map((option, index) => {
-          const correct = checked && index === question.answer;
-          const wrong = checked && picked === index && index !== question.answer;
-          return (
-            <li key={option}>
-              <button
-                type="button"
-                disabled={checked}
-                onClick={() => setPicked(index)}
-                className={`flex w-full items-center gap-3 rounded-[8px] border px-4 py-3 text-left text-[15px] transition-colors ${
-                  correct ? "border-[#16A34A] bg-[#F0FDF4]" : wrong ? "border-[#DC2626] bg-[#FEF2F2]" : picked === index ? "border-[#2563EB] bg-[#EFF4FF]" : "border-[#E5E7EB] hover:border-[#BFD3FF]"
-                }`}
-              >
-                <span className={`h-4 w-4 shrink-0 rounded-full border-2 ${picked === index ? "border-[#2563EB] bg-[#2563EB]" : "border-[#CBD2DC]"}`} />
-                {option}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="mt-6 flex items-center gap-4">
-        {checked ? (
-          <>
-            <p className={`text-[14px] font-semibold ${picked === question.answer ? "text-[#16A34A]" : "text-[#DC2626]"}`}>{picked === question.answer ? "Correct! Well done." : "Not quite—the correct answer is highlighted."}</p>
-            <button type="button" onClick={() => { setPicked(null); setChecked(false); }} className="text-[14px] font-semibold text-[#2563EB]">Try again</button>
-          </>
+    <>
+      <div className="aspect-video w-full overflow-hidden bg-[#0B1220]">
+        {src ? (
+          <CourseVideoPlayer
+            key={src}
+            src={src}
+            poster={course.image || course.heroImage || undefined}
+            disableDownload={video?.downloadDisabled === true}
+            className="h-full w-full"
+          />
         ) : (
-          <button type="button" disabled={picked === null} onClick={() => setChecked(true)} className="h-10 rounded-[5px] bg-[#2563EB] px-6 text-[14px] font-semibold text-white disabled:opacity-50">
-            Check answer
-          </button>
+          <div className="px-6 text-center text-white">
+            <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-white/60">{course.title}</p>
+            <p className="mt-3 text-[22px] font-semibold">{item.title}</p>
+            <p className="mt-2 text-[14px] text-white/70">A video lesson has not been uploaded for this lesson yet.</p>
+          </div>
         )}
       </div>
+      {item.description ? <p className="whitespace-pre-wrap bg-white px-6 py-5 text-sm leading-6 text-[#3D4653]">{item.description}</p> : null}
+    </>
+  );
+}
+
+function ReadingStage({ item }) {
+  return (
+    <article className="min-h-[360px] bg-white p-6 sm:p-10">
+      <h2 className="text-xl font-semibold text-[#0F172A]">{item.title}</h2>
+      {item.description ? <p className="mt-2 text-sm leading-6 text-[#545C69]">{item.description}</p> : null}
+      <div className="mt-6 whitespace-pre-wrap text-[15px] leading-7 text-[#3D4653]">
+        {item.content || <span className="text-[#748190]">Reading notes have not been added yet.</span>}
+      </div>
+    </article>
+  );
+}
+
+function QuizStage({ courseId, item }) {
+  const [pickedAnswers, setPickedAnswers] = useState({});
+  const [feedback, setFeedback] = useState({});
+  const [checking, setChecking] = useState({});
+  const questions = Array.isArray(item.questions) ? item.questions : [];
+  async function checkAnswer(questionIndex) {
+    const answerIndex = pickedAnswers[questionIndex];
+    if (!Number.isInteger(answerIndex)) return;
+    setChecking((state) => ({ ...state, [questionIndex]: true }));
+    setFeedback((state) => ({ ...state, [questionIndex]: { error: "" } }));
+    try {
+      const result = await apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/quiz/answer`, {
+        method: "POST",
+        body: JSON.stringify({ itemId: item.id, questionIndex, answerIndex }),
+      });
+      setFeedback((state) => ({ ...state, [questionIndex]: result }));
+    } catch (error) {
+      setFeedback((state) => ({ ...state, [questionIndex]: { error: error.message } }));
+    } finally {
+      setChecking((state) => ({ ...state, [questionIndex]: false }));
+    }
+  }
+  return (
+    <div className="min-h-[360px] space-y-6 bg-white p-6 sm:p-10">
+      <div>
+        <h2 className="text-xl font-semibold text-[#0F172A]">{item.title}</h2>
+        {item.description ? <p className="mt-2 text-sm text-[#545C69]">{item.description}</p> : null}
+      </div>
+      {questions.length ? questions.map((question, questionIndex) => {
+        const result = feedback[questionIndex];
+        const picked = pickedAnswers[questionIndex];
+        return (
+          <section key={`${item.id}-question-${questionIndex}`} className="border-t border-[#E5E7EB] pt-5">
+            <p className="font-semibold text-[#0F172A]">{questionIndex + 1}. {question.question}</p>
+            <ul className="mt-4 space-y-2">
+              {(question.options || []).map((option, answerIndex) => (
+                <li key={`${questionIndex}-${answerIndex}`}>
+                  <label className={`flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 text-sm ${
+                    result?.correctIndex === answerIndex
+                      ? "border-[#16A34A] bg-[#F0FDF4]"
+                      : result && picked === answerIndex && !result.correct
+                        ? "border-[#DC2626] bg-[#FEF2F2]"
+                        : picked === answerIndex ? "border-[#2563EB] bg-[#EFF4FF]" : "border-[#E5E7EB]"
+                  }`}>
+                    <input type="radio" name={`${item.id}-${questionIndex}`} checked={picked === answerIndex} onChange={() => {
+                      setPickedAnswers((state) => ({ ...state, [questionIndex]: answerIndex }));
+                      setFeedback((state) => ({ ...state, [questionIndex]: undefined }));
+                    }} />
+                    {option}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button type="button" disabled={!Number.isInteger(picked) || checking[questionIndex]} onClick={() => checkAnswer(questionIndex)} className="h-10 rounded-[5px] bg-[#2563EB] px-5 text-sm font-semibold text-white disabled:opacity-50">
+                {checking[questionIndex] ? "Checking…" : "Check Answer"}
+              </button>
+              {result ? (
+                result.error
+                  ? <p role="alert" className="text-sm text-red-700">{result.error}</p>
+                  : <p className={`text-sm font-semibold ${result.correct ? "text-[#15803D]" : "text-[#B91C1C]"}`}>
+                    {result.correct ? "Correct!" : `Not quite. Correct answer: ${result.correctAnswer}`}
+                    {result.explanation ? ` ${result.explanation}` : ""}
+                  </p>
+              ) : null}
+            </div>
+          </section>
+        );
+      }) : <p className="text-sm text-[#748190]">No quiz questions have been added yet.</p>}
     </div>
   );
 }
 
-function ExamStage({ item, courseId, number }) {
-  const isPractice = item.type === "practice";
+function ExerciseStage({ courseId, course, item }) {
+  const [text, setText] = useState("");
+  const [file, setFile] = useState(null);
+  const [submission, setSubmission] = useState(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [deadlinePassed, setDeadlinePassed] = useState(false);
+  const submissionType = item.submissionType || "text";
+  const resources = [
+    ...(Array.isArray(item.resources) ? item.resources : []),
+    ...(Array.isArray(course.materials) ? course.materials.filter((material) => material.itemId === item.id).map((material) => material.url) : []),
+  ];
+  useEffect(() => {
+    if (!item.deadline) return undefined;
+    const timer = window.setTimeout(
+      () => setDeadlinePassed(true),
+      Math.max(0, Date.parse(item.deadline) - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [item.deadline]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/exercises/${encodeURIComponent(item.id)}/submissions`)
+      .then(({ items }) => { if (active) setSubmission(items[0] || null); })
+      .catch((requestError) => { if (active) setError(requestError.message); });
+    return () => { active = false; };
+  }, [courseId, item.id]);
+
+  async function submit(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      let attachmentId;
+      if (file) {
+        const { attachment } = await apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/exercises/${encodeURIComponent(item.id)}/submission-file`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "X-File-Name": encodeURIComponent(file.name),
+            "X-File-Type": file.type,
+          },
+          body: file,
+        });
+        attachmentId = attachment.id;
+      }
+      const { submission: created } = await apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/exercises/${encodeURIComponent(item.id)}/submissions`, {
+        method: "POST",
+        body: JSON.stringify({ text, attachmentId }),
+      });
+      setSubmission({ ...created, attachment: attachmentId ? { url: `/api/media/${attachmentId}`, fileName: file.name } : null });
+      setText("");
+      setFile(null);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <article className="min-h-[360px] bg-white p-6 sm:p-10">
+      <h2 className="text-xl font-semibold text-[#0F172A]">{item.title}</h2>
+      {item.description ? <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#545C69]">{item.description}</p> : null}
+      <div className="mt-4 rounded-lg bg-[#F8FAFC] p-4">
+        <p className="whitespace-pre-wrap text-sm leading-6 text-[#0F172A]">{item.instructions || "Exercise instructions are not available."}</p>
+        <p className="mt-3 text-xs text-[#748190]">
+          Maximum marks: {item.maximumMarks ?? "—"} · Passing marks: {item.passingMarks ?? "—"}
+          {item.deadline ? ` · Deadline: ${new Date(item.deadline).toLocaleString()}` : ""}
+        </p>
+      </div>
+      {Array.isArray(item.evaluationCriteria) && item.evaluationCriteria.length ? (
+        <div className="mt-4"><p className="text-sm font-semibold">Evaluation criteria</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[#545C69]">{item.evaluationCriteria.map((criterion, index) => <li key={`${criterion}-${index}`}>{criterion}</li>)}</ul></div>
+      ) : null}
+      {resources.length ? <ul className="mt-4 space-y-2 text-sm">{resources.map((url, index) => <li key={`${url}-${index}`}><a href={url} target="_blank" rel="noreferrer" className="text-[#2563EB] underline">Resource {index + 1}</a></li>)}</ul> : null}
+      {submission ? (
+        <div className="mt-5 rounded-lg border border-[#D5D9DF] p-4">
+          <p className="font-semibold">Latest submission · {submission.status}</p>
+          {submission.text ? <p className="mt-2 whitespace-pre-wrap text-sm">{submission.text}</p> : null}
+          {submission.attachment ? <a href={submission.attachment.url} className="mt-2 inline-block text-sm text-[#2563EB] underline">{submission.attachment.fileName}</a> : null}
+          {submission.status === "graded" ? <p className="mt-2 text-sm">Grade: {submission.marksAwarded}/{item.maximumMarks}{submission.feedback ? ` · ${submission.feedback}` : ""}</p> : <p className="mt-2 text-sm text-[#748190]">Your work is waiting for instructor review.</p>}
+        </div>
+      ) : null}
+      {deadlinePassed ? <p className="mt-4 text-sm font-semibold text-red-700">The deadline has passed; new submissions are closed.</p> : (
+        <form onSubmit={submit} className="mt-5 space-y-3">
+          {submissionType !== "file" ? <label className="block text-sm font-medium">Your response<textarea value={text} onChange={(event) => setText(event.target.value)} rows={6} maxLength={20_000} required={submissionType === "text"} className="mt-2 w-full rounded-md border border-[#D5D9DF] p-3 text-sm outline-none focus:border-[#2563EB]" placeholder="Write your exercise response." /></label> : null}
+          {submissionType !== "text" ? <label className="block text-sm font-medium">Attach your file<input type="file" required={submissionType === "file"} onChange={(event) => setFile(event.target.files?.[0] || null)} className="mt-2 block w-full rounded-md border border-[#D5D9DF] p-2 text-sm" /></label> : null}
+          {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+          <button type="submit" disabled={saving || (submissionType === "text_file" && !text.trim() && !file)} className="h-10 rounded-[5px] bg-[#2563EB] px-5 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Submitting…" : submission ? "Submit another attempt" : "Submit exercise"}</button>
+        </form>
+      )}
+    </article>
+  );
+}
+
+function ExamStage({ courseId, item }) {
+  const [attempt, setAttempt] = useState(null);
+  const [answers, setAnswers] = useState([]);
+  const [result, setResult] = useState(null);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const saveInFlight = useRef(Promise.resolve());
+  const questions = attempt?.questions || [];
+
+  useEffect(() => {
+    let active = true;
+    apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/exams/${encodeURIComponent(item.id)}/attempts`)
+      .then(({ items: attempts }) => {
+        if (active && attempts[0] && attempts[0].status !== "in_progress") setResult(attempts[0]);
+      })
+      .catch((requestError) => { if (active) setError(requestError.message); });
+    return () => { active = false; };
+  }, [courseId, item.id]);
+
+  useEffect(() => {
+    if (!attempt) return undefined;
+    const durationExpiry = new Date(attempt.startedAt).getTime() + attempt.durationMinutes * 60_000;
+    const expiresAt = attempt.endAt ? Math.min(durationExpiry, Date.parse(attempt.endAt)) : durationExpiry;
+    const updateTime = () => setSecondsLeft(Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)));
+    updateTime();
+    const timer = window.setInterval(updateTime, 1000);
+    return () => window.clearInterval(timer);
+  }, [attempt]);
+
+  useEffect(() => {
+    if (!attempt || busy) return undefined;
+    const timer = window.setTimeout(() => {
+      saveInFlight.current = apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/exams/${encodeURIComponent(item.id)}/attempts/${encodeURIComponent(attempt.attemptId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ answers }),
+      }).catch((requestError) => {
+        setError(requestError.message);
+        throw requestError;
+      });
+      saveInFlight.current.catch(() => {});
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [answers, attempt, busy, courseId, item.id]);
+
+  async function startExam() {
+    setBusy(true);
+    setError("");
+    try {
+      const opened = await apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/exams/${encodeURIComponent(item.id)}/attempts`, { method: "POST", body: JSON.stringify({}) });
+      setAttempt(opened);
+      setAnswers(opened.questions.map((_, index) => opened.answers?.[index] ?? null));
+      setResult(null);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const submitExam = useCallback(async () => {
+    if (!attempt || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const durationExpiry = new Date(attempt.startedAt).getTime() + attempt.durationMinutes * 60_000;
+      const expiresAt = attempt.endAt ? Math.min(durationExpiry, Date.parse(attempt.endAt)) : durationExpiry;
+      if (Date.now() <= expiresAt) {
+        await saveInFlight.current.catch(() => {});
+        await apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/exams/${encodeURIComponent(item.id)}/attempts/${encodeURIComponent(attempt.attemptId)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ answers }),
+        });
+      }
+      const { attempt: submitted } = await apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/exams/${encodeURIComponent(item.id)}/submit`, {
+        method: "POST",
+        body: JSON.stringify({ attemptId: attempt.attemptId, answers }),
+      });
+      setResult(submitted);
+      setAttempt(null);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }, [answers, attempt, busy, courseId, item.id]);
+
+  useEffect(() => {
+    if (!attempt || busy || secondsLeft > 0) return undefined;
+    const durationExpiry = new Date(attempt.startedAt).getTime() + attempt.durationMinutes * 60_000;
+    const expiresAt = attempt.endAt ? Math.min(durationExpiry, Date.parse(attempt.endAt)) : durationExpiry;
+    if (Date.now() < expiresAt) return undefined;
+    const timer = window.setTimeout(() => { void submitExam(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [attempt, busy, secondsLeft, submitExam]);
+
+  if (result) {
+    return (
+      <article className="min-h-[360px] space-y-5 bg-white p-6 sm:p-10">
+        <h2 className="text-xl font-semibold">{item.title} · Results</h2>
+        <p className="text-lg font-semibold">Score: {result.score}/{result.totalMarks}{result.passed === null ? " · Awaiting manual grading" : result.passed ? " · Passed" : " · Not passed"}</p>
+        {result.feedback ? <p className="text-sm text-[#545C69]">{result.feedback}</p> : null}
+        <ol className="space-y-4">
+          {(result.questions || []).map((question, index) => (
+            <li key={`${item.id}-result-${index}`} className="rounded-lg border border-[#E5E7EB] p-4">
+              <p className="font-semibold">{index + 1}. {question.question}</p>
+              <p className="mt-2 text-sm">Your answer: {String(result.answers?.[index] ?? "Not answered")}</p>
+              <p className="mt-1 text-sm text-[#15803D]">Correct answer: {question.type === "mcq" ? question.options?.[question.answer] : String(question.answer)}</p>
+            </li>
+          ))}
+        </ol>
+        <button type="button" disabled={busy} onClick={startExam} className="h-10 rounded-[5px] border border-[#2563EB] px-5 text-sm font-semibold text-[#2563EB] disabled:opacity-50">Retake exam</button>
+      </article>
+    );
+  }
+
+  if (!attempt) {
+    const totalMarks = (item.questions || []).reduce((total, question) => total + (Number(question.marks) || 0), 0);
+    return (
+      <div className="flex min-h-[360px] flex-col items-center justify-center bg-white p-8 text-center">
+        <span className="grid h-14 w-14 place-items-center rounded-full bg-[#EFF4FF] text-[#2563EB]"><FiLock className="h-6 w-6" /></span>
+        <h2 className="mt-4 text-[22px] font-semibold text-[#0F172A]">{item.title}</h2>
+        <p className="mt-2 max-w-xl whitespace-pre-wrap text-sm leading-6 text-[#545C69]">{item.instructions || item.description}</p>
+        <p className="mt-3 text-sm text-[#748190]">{item.durationMinutes} minutes · {item.questions?.length || 0} questions · {totalMarks} marks · Pass: {item.passingMarks}</p>
+        {error ? <p role="alert" className="mt-3 text-sm text-red-700">{error}</p> : null}
+        <button type="button" disabled={busy} onClick={startExam} className="mt-6 h-11 rounded-[5px] bg-[#2563EB] px-7 text-[15px] font-semibold text-white disabled:opacity-50">{busy ? "Starting…" : "Start exam"}</button>
+      </div>
+    );
+  }
+
+  return (
+    <article className="min-h-[360px] bg-white p-6 sm:p-10">
+      <div className="flex items-center justify-between gap-3">
+        <div><h2 className="text-xl font-semibold">{item.title}</h2><p className="mt-1 text-sm text-[#748190]">Time remaining: {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}</p></div>
+        <button type="button" disabled={busy} onClick={submitExam} className="h-10 rounded-[5px] bg-[#2563EB] px-5 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Submitting…" : "Submit exam"}</button>
+      </div>
+      {error ? <p role="alert" className="mt-3 text-sm text-red-700">{error}</p> : null}
+      <ol className="mt-6 space-y-6">
+        {questions.map((question, index) => (
+          <li key={`${item.id}-question-${index}`} className="border-t border-[#E5E7EB] pt-5">
+            <p className="font-semibold">{index + 1}. {question.question} <span className="text-xs font-normal text-[#748190]">({question.marks} marks)</span></p>
+            {question.type === "mcq" ? (
+              <div className="mt-3 space-y-2">{question.options.map((option, optionIndex) => <label key={`${index}-${optionIndex}`} className="flex items-center gap-3 rounded-md border border-[#E5E7EB] p-3 text-sm"><input type="radio" name={`exam-${index}`} checked={answers[index] === optionIndex} onChange={() => setAnswers((values) => values.map((value, position) => position === index ? optionIndex : value))} />{option}</label>)}</div>
+            ) : question.type === "true_false" ? (
+              <div className="mt-3 flex gap-4">{[true, false].map((answer) => <label key={String(answer)} className="flex items-center gap-2 text-sm"><input type="radio" name={`exam-${index}`} checked={answers[index] === answer} onChange={() => setAnswers((values) => values.map((value, position) => position === index ? answer : value))} />{answer ? "True" : "False"}</label>)}</div>
+            ) : <textarea value={answers[index] || ""} onChange={(event) => setAnswers((values) => values.map((value, position) => position === index ? event.target.value : value))} rows={3} maxLength={5000} className="mt-3 w-full rounded-md border border-[#D5D9DF] p-3 text-sm" placeholder="Type your short answer." />}
+          </li>
+        ))}
+      </ol>
+    </article>
+  );
+}
+
+function PracticeStage({ courseId, number, item }) {
   return (
     <div className="flex min-h-[360px] flex-col items-center justify-center bg-white p-8 text-center">
-      <span className="grid h-14 w-14 place-items-center rounded-full bg-[#EFF4FF] text-[#2563EB]">{isPractice ? <FiFileText className="h-6 w-6" /> : <FiLock className="h-6 w-6" />}</span>
-      <p className="mt-4 text-[22px] font-semibold text-[#0F172A]">{item.title}</p>
-      <p className="mt-1 text-[15px] text-[#545C69]">{item.meta}</p>
-      {isPractice ? (
-        <Link href={`/admin/exams/${courseId}--${number}`} className="mt-6 inline-flex h-11 items-center rounded-[5px] bg-[#2563EB] px-7 text-[15px] font-semibold text-white hover:bg-[#1D4ED8]">
-          Start Exam
-        </Link>
-      ) : (
-        <>
-          <button type="button" disabled className="mt-6 h-11 cursor-not-allowed rounded-[5px] bg-[#E5E7EB] px-7 text-[15px] font-semibold text-[#9BA3AE]">Start Exam</button>
-          <p className="mt-3 text-[13px] text-[#748190]">Complete all lessons to unlock the course exam</p>
-        </>
-      )}
+      <FiFileText className="h-10 w-10 text-[#2563EB]" />
+      <p className="mt-4 text-[22px] font-semibold">{item.title}</p>
+      <p className="mt-2 text-sm text-[#748190]">{item.meta}</p>
+      <Link href={`/admin/exams/${courseId}--${number}`} className="mt-6 inline-flex h-11 items-center rounded-[5px] bg-[#2563EB] px-7 text-[15px] font-semibold text-white">Start practice exam</Link>
     </div>
   );
 }
@@ -188,9 +468,7 @@ export default function CoursePlayer({ courseId }) {
   );
   const sections = useMemo(() => foundCourse?.curriculum || [], [foundCourse]);
   const items = useMemo(() => sections.flatMap((section) => section.items), [sections]);
-  const { value: practiceQuestions } = useApiConfig("practiceQuestions", []);
-  const { value: sampleQuestions } = useApiConfig("sampleQuestions", []);
-  const lessons = items.filter((item) => item.type === "lesson");
+  const lessons = items.filter((item) => ["lesson", "reading", "quiz"].includes(item.type));
   const [currentId, setCurrentId] = useState(null);
   const activeId = items.some((item) => item.id === currentId) ? currentId : items[0]?.id || null;
   const [progress, setProgress] = useStoredValue(`skillvexa-admin-course-${courseId}`, { completed: [], notes: [] });
@@ -206,9 +484,21 @@ export default function CoursePlayer({ courseId }) {
   const lessonsDone = lessons.filter((item) => completed.includes(item.id)).length;
   const materials = Array.isArray(course.materials) ? course.materials : [];
   const currentMaterials = materials.filter((material) => !material.itemId || material.itemId === current?.id);
-  const relatedQuestions = Array.isArray(sampleQuestions)
-    ? sampleQuestions.filter((question) => question.course === course.title)
-    : [];
+  const [relatedQuestions, setRelatedQuestions] = useState([]);
+  const [relatedQuestionError, setRelatedQuestionError] = useState("");
+  useEffect(() => {
+    let active = true;
+    if (!courseId) return;
+    apiRequest("/api/community/posts?kind=question")
+      .then(({ items: questions }) => {
+        if (active) {
+          setRelatedQuestions(questions.filter((question) => question.courseSlug === courseId));
+          setRelatedQuestionError("");
+        }
+      })
+      .catch((error) => { if (active) setRelatedQuestionError(error.message); });
+    return () => { active = false; };
+  }, [courseId]);
 
   if (!foundCourse && catalogLoading) {
     return <div role="status" className="grid min-h-screen place-items-center px-6 text-center text-sm text-[#748190]">Loading course...</div>;
@@ -235,10 +525,18 @@ export default function CoursePlayer({ courseId }) {
         <main className="min-w-0 flex-1">
           {current.type === "lesson" ? (
             <VideoStage key={current.id} course={course} item={current} />
+          ) : current.type === "reading" ? (
+            <ReadingStage key={current.id} item={current} />
+          ) : current.type === "quiz" ? (
+            <QuizStage key={current.id} courseId={courseId} item={current} />
           ) : current.type === "exercise" ? (
-            <ExerciseStage key={current.id} item={current} questions={Array.isArray(practiceQuestions) ? practiceQuestions : []} />
+            <ExerciseStage key={current.id} courseId={courseId} course={course} item={current} />
+          ) : current.type === "exam" ? (
+            <ExamStage key={current.id} courseId={courseId} item={current} />
+          ) : current.type === "practice" ? (
+            <PracticeStage item={current} courseId={courseId} number={practiceNumber} />
           ) : (
-            <ExamStage item={current} courseId={courseId} number={practiceNumber} />
+            <ExamStage key={current.id} courseId={courseId} item={current} />
           )}
 
           <div className="px-4 py-5 sm:px-6">
@@ -354,13 +652,15 @@ export default function CoursePlayer({ courseId }) {
                 <CurriculumPanel sections={sections} currentId={activeId} completed={completed} onSelect={setCurrentId} />
               ) : panelTab === "Q&A" ? (
                 <div className="p-5">
-                  <Link href="/admin/qa-hub" className="inline-flex h-10 items-center rounded-[5px] bg-[#2563EB] px-5 text-[14px] font-semibold text-white">Ask a question</Link>
+                  <Link href={`/admin/qa-hub?course=${encodeURIComponent(courseId)}&section=${sections.findIndex((section) => section.items.some((item) => item.id === current.id)) + 1}&lesson=${encodeURIComponent(current.id)}`} className="inline-flex h-10 items-center rounded-[5px] bg-[#2563EB] px-5 text-[14px] font-semibold text-white">Ask a question</Link>
+                  {relatedQuestionError ? <p role="alert" className="mt-4 text-sm text-red-700">{relatedQuestionError}</p> : null}
                   {relatedQuestions.length ? (
                     <ul className="mt-5 space-y-3">
                       {relatedQuestions.map((question) => (
                         <li key={question.id} className="rounded-[10px] border border-[#E5E7EB] p-4">
                           <p className="text-[14px] font-semibold text-[#0F172A]">{question.title}</p>
-                          <p className="mt-1 text-[13px] text-[#545C69]">{question.excerpt}</p>
+                          <p className="mt-1 text-[13px] text-[#545C69]">{question.body}</p>
+                          {(question.comments || []).map((comment) => <p key={comment.id} className="mt-2 border-l-2 border-[#2563EB] pl-2 text-xs text-[#545C69]"><b>{comment.author}:</b> {comment.text}</p>)}
                         </li>
                       ))}
                     </ul>

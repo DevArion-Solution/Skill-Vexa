@@ -103,14 +103,18 @@ function SiteSettings() {
   if (loading) return <section className={panel}><p className="py-8 text-sm text-[#748190]">Loading site settings…</p></section>;
 
   return (
-    <form onSubmit={save} className={`${panel} max-w-3xl space-y-6`}>
+    <form onSubmit={save} className={`${panel} max-w-4xl space-y-6 p-6 sm:p-7`}>
       <div>
-        <h2 className="text-lg font-semibold">Displayed contact details</h2>
+        <p className="text-xs font-semibold uppercase tracking-wide text-[#2563EB]">Public site</p>
+        <h2 className="mt-1 text-xl font-semibold">Displayed contact details</h2>
         <p className="mt-1 text-sm text-[#748190]">Manage the email addresses and phone numbers shown across the public site.</p>
       </div>
       <Feedback error={error} message={message} />
-      <section>
-        <h3 className="text-sm font-semibold">Contact emails</h3>
+      <section className="space-y-4 rounded-lg border border-[#E5E7EB] p-4 sm:p-5">
+        <div>
+          <h3 className="text-sm font-semibold text-[#0F172A]">Contact emails</h3>
+          <p className="mt-1 text-xs text-[#748190]">Add or remove addresses displayed to visitors.</p>
+        </div>
         <ul className="mt-3 space-y-2">
           {emails.map((email) => (
             <li key={email} className="flex items-center gap-3 rounded-md border border-[#E5E7EB] px-3 py-2">
@@ -120,8 +124,10 @@ function SiteSettings() {
           ))}
           {!emails.length ? <li className="text-sm text-[#748190]">No contact emails are displayed.</li> : null}
         </ul>
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-          <input id="admin-site-email-draft" type="email" value={emailDraft} onChange={(event) => setEmailDraft(event.target.value)} placeholder="name@example.com" className={`${field} min-w-0 flex-1`} />
+        <div className="flex flex-col items-end gap-3 sm:flex-row">
+          <label htmlFor="admin-site-email-draft" className="w-full text-sm font-medium">Add email address
+            <input id="admin-site-email-draft" type="email" value={emailDraft} onChange={(event) => setEmailDraft(event.target.value)} placeholder="name@example.com" className={`${field} mt-2 min-w-0`} />
+          </label>
           <button type="button" onClick={() => {
             const input = document.getElementById("admin-site-email-draft");
             const email = emailDraft.trim();
@@ -132,8 +138,11 @@ function SiteSettings() {
           }} id="admin-site-email-add" className="h-10 rounded-[5px] border border-[#D5D9DF] px-4 text-sm font-semibold">Add email</button>
         </div>
       </section>
-      <section>
-        <h3 className="text-sm font-semibold">Phone numbers</h3>
+      <section className="space-y-4 rounded-lg border border-[#E5E7EB] p-4 sm:p-5">
+        <div>
+          <h3 className="text-sm font-semibold text-[#0F172A]">Phone numbers</h3>
+          <p className="mt-1 text-xs text-[#748190]">Add or remove phone contacts displayed to visitors.</p>
+        </div>
         <ul className="mt-3 space-y-2">
           {phones.map((phone) => (
             <li key={phone} className="flex items-center gap-3 rounded-md border border-[#E5E7EB] px-3 py-2">
@@ -143,8 +152,10 @@ function SiteSettings() {
           ))}
           {!phones.length ? <li className="text-sm text-[#748190]">No phone numbers are displayed.</li> : null}
         </ul>
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-          <input id="admin-site-phone-draft" type="tel" value={phoneDraft} onChange={(event) => setPhoneDraft(event.target.value)} placeholder="+1 555 010 1234" className={`${field} min-w-0 flex-1`} />
+        <div className="flex flex-col items-end gap-3 sm:flex-row">
+          <label htmlFor="admin-site-phone-draft" className="w-full text-sm font-medium">Add phone number
+            <input id="admin-site-phone-draft" type="tel" value={phoneDraft} onChange={(event) => setPhoneDraft(event.target.value)} placeholder="+1 555 010 1234" className={`${field} mt-2 min-w-0`} />
+          </label>
           <button type="button" onClick={() => {
             const phone = phoneDraft.trim();
             if (phone && !phones.includes(phone)) setPhones((current) => [...current, phone]);
@@ -412,9 +423,9 @@ function ContentManager() {
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.9fr)]">
+    <div className="grid items-start gap-6 xl:grid-cols-[minmax(260px,0.72fr)_minmax(0,1.5fr)] xl:gap-8">
       <section className={panel}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <label className="text-sm font-semibold">Content collection
             <select value={type} onChange={(event) => { setType(event.target.value); reset(); }} className={`${field} mt-2 min-w-[230px]`}>
               {TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -439,14 +450,27 @@ function ContentManager() {
         ) : <p className="py-8 text-sm text-[#748190]">No content in this collection yet.</p>}
       </section>
 
-      <form onSubmit={save} className={`${panel} space-y-4`}>
-        <h2 className="text-lg font-semibold">{selected ? "Edit record" : "Create record"}</h2>
-        <label className="block text-sm font-medium">Slug
-          <input required value={slug} onChange={(event) => { setSlug(event.target.value); setHasUnsavedCourseChanges(true); }} disabled={Boolean(selected)} pattern="[A-Za-z0-9][A-Za-z0-9._-]*" maxLength={180} className={`${field} mt-2 disabled:bg-[#F3F5F8]`} />
-        </label>
-        <label className="block text-sm font-medium">Title
-          <input required value={title} onChange={(event) => { setTitle(event.target.value); setHasUnsavedCourseChanges(true); }} maxLength={240} className={`${field} mt-2`} />
-        </label>
+      <form onSubmit={save} className={`${panel} space-y-6 p-6 sm:p-7`}>
+        <div className="border-b border-[#EEF0F3] pb-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#2563EB]">{selected ? "Update database content" : "Add database content"}</p>
+          <h2 className="mt-1 text-xl font-semibold">{selected ? "Edit record" : "Create record"}</h2>
+          <p className="mt-1 text-sm text-[#748190]">Enter the record details, configure its content, then choose its visibility.</p>
+        </div>
+        <section className="space-y-4 rounded-lg border border-[#E5E7EB] bg-[#FAFBFC] p-4 sm:p-5">
+          <div>
+            <h3 className="text-sm font-semibold text-[#0F172A]">Record identity</h3>
+            <p className="mt-1 text-xs text-[#748190]">Set the URL identifier and the title shown to visitors.</p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-sm font-medium">Slug
+              <input required value={slug} onChange={(event) => { setSlug(event.target.value); setHasUnsavedCourseChanges(true); }} disabled={Boolean(selected)} pattern="[A-Za-z0-9][A-Za-z0-9._-]*" maxLength={180} className={`${field} mt-2 disabled:bg-[#F3F5F8]`} />
+              <span className="mt-1.5 block text-xs font-normal text-[#748190]">Letters, numbers, dots, underscores, and hyphens.</span>
+            </label>
+            <label className="block text-sm font-medium">Title
+              <input required value={title} onChange={(event) => { setTitle(event.target.value); setHasUnsavedCourseChanges(true); }} maxLength={240} className={`${field} mt-2`} />
+            </label>
+          </div>
+        </section>
         {["course", "public-course"].includes(type) ? (
           <>
             <CourseDataEditor
@@ -463,21 +487,40 @@ function ContentManager() {
               uploadingMedia={uploadingMedia}
               mediaAction={mediaAction}
               canManageMedia={!hasUnsavedCourseChanges}
+              courseType={type}
+              courseSlug={selected}
             />
           </>
         ) : (
-          <label className="block text-sm font-medium">Record data (JSON object)
-            <textarea required value={data} onChange={(event) => setData(event.target.value)} rows={18} spellCheck={false} className={`${field} mt-2 resize-y font-mono text-xs`} />
-          </label>
+          <section className="space-y-3 rounded-lg border border-[#E5E7EB] p-4 sm:p-5">
+            <div>
+              <h3 className="text-sm font-semibold text-[#0F172A]">Record content</h3>
+              <p className="mt-1 text-xs text-[#748190]">Provide the data object for this record as valid JSON.</p>
+            </div>
+            <label className="block text-sm font-medium">Record data (JSON object)
+              <textarea required value={data} onChange={(event) => setData(event.target.value)} rows={18} spellCheck={false} className={`${field} mt-2 resize-y font-mono text-xs leading-6`} />
+            </label>
+          </section>
         )}
-        <label className="block text-sm font-medium">Access level
-          <select value={accessLevel} onChange={(event) => { setAccessLevel(event.target.value); setHasUnsavedCourseChanges(true); }} className={`${field} mt-2`}>
-            <option value="free">Free</option>
-            <option value="premium">Premium — active paid subscription required</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={published} onChange={(event) => { setPublished(event.target.checked); setHasUnsavedCourseChanges(true); }} /> Published</label>
-        <div className="flex gap-3">
+        <section className="grid gap-4 rounded-lg border border-[#E5E7EB] p-4 sm:grid-cols-2 sm:p-5">
+          <div>
+            <h3 className="text-sm font-semibold text-[#0F172A]">Access and visibility</h3>
+            <p className="mt-1 text-xs text-[#748190]">Choose who can access this record and whether it is live.</p>
+          </div>
+          <div className="space-y-4">
+            <label className="block text-sm font-medium">Access level
+              <select value={accessLevel} onChange={(event) => { setAccessLevel(event.target.value); setHasUnsavedCourseChanges(true); }} className={`${field} mt-2`}>
+                <option value="free">Free</option>
+                <option value="premium">Premium — active paid subscription required</option>
+              </select>
+            </label>
+            <label className="flex min-h-11 items-center gap-3 rounded-md bg-[#F8FAFC] px-3 text-sm font-medium">
+              <input type="checkbox" checked={published} onChange={(event) => { setPublished(event.target.checked); setHasUnsavedCourseChanges(true); }} className="h-4 w-4 accent-[#2563EB]" />
+              Published and visible to users
+            </label>
+          </div>
+        </section>
+        <div className="flex flex-wrap gap-3 border-t border-[#EEF0F3] pt-5">
           <button type="submit" disabled={saving} className="h-10 rounded-[5px] bg-[#2563EB] px-6 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving…" : selected ? "Save changes" : "Create record"}</button>
           {selected ? <button type="button" onClick={reset} className="h-10 rounded-[5px] border border-[#D5D9DF] px-5 text-sm">Cancel edit</button> : null}
         </div>

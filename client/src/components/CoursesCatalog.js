@@ -73,6 +73,20 @@ export default function CoursesCatalog() {
     for (const course of learnerCourses) byId.set(course.id, course);
     return Array.from(byId.values());
   }, [learnerCourses, publicCourses]);
+  const filterOptions = useMemo(() => coursesPage.filters.map((filter) => {
+    const values = new Set();
+    for (const course of courses) {
+      const field = filter.id === "topic"
+        ? [course.topic, ...(Array.isArray(course.topics) ? course.topics : [])]
+        : filter.id === "track"
+          ? [course.track, ...(Array.isArray(course.tracks) ? course.tracks : [])]
+          : [course[filter.id === "duration" ? "durationBand" : filter.id]];
+      for (const value of field) {
+        if (typeof value === "string" && value.trim()) values.add(value.trim());
+      }
+    }
+    return { ...filter, options: Array.from(values).sort((a, b) => a.localeCompare(b)) };
+  }), [courses, coursesPage.filters]);
   const loading = learnerCoursesLoading || publicCoursesLoading;
   const error = learnerCoursesError || publicCoursesError;
   const [query, setQuery] = useState("");
@@ -98,14 +112,16 @@ export default function CoursesCatalog() {
         !q ||
         course.title.toLowerCase().includes(q) ||
         (course.description || "").toLowerCase().includes(q);
-      const matchesTopic = !filters.topic || course.topic === filters.topic;
+      const courseTopics = [course.topic, ...(Array.isArray(course.topics) ? course.topics : [])];
+      const matchesTopic = !filters.topic || courseTopics.includes(filters.topic);
       const matchesTech =
         !filters.technology || course.technology === filters.technology;
       const matchesDifficulty =
         !filters.difficulty || course.difficulty === filters.difficulty;
       const matchesDuration =
         !filters.duration || course.durationBand === filters.duration;
-      const matchesTrack = !filters.track || course.track === filters.track;
+      const courseTracks = [course.track, ...(Array.isArray(course.tracks) ? course.tracks : [])];
+      const matchesTrack = !filters.track || courseTracks.includes(filters.track);
       return (
         matchesQuery &&
         matchesTopic &&
@@ -174,7 +190,7 @@ export default function CoursesCatalog() {
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:flex xl:flex-nowrap xl:items-center xl:justify-end gap-3 xl:gap-3 min-w-0">
-            {coursesPage.filters.map((filter) => (
+            {filterOptions.map((filter) => (
               <FilterSelect
                 key={filter.id}
                 filter={filter}

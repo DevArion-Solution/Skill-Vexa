@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 
 process.env.NODE_ENV = "test";
+process.env.CLOUDINARY_CLOUD_NAME = "";
+process.env.CLOUDINARY_API_KEY = "";
+process.env.CLOUDINARY_API_SECRET = "";
 
 const [{ app }, { createUser }, { pool }] = await Promise.all([
   import("./server.js"),
@@ -11,7 +14,7 @@ const [{ app }, { createUser }, { pool }] = await Promise.all([
   import("./db.js"),
 ]);
 
-test("admin creates, edits, and deletes a course with Neon images, thumbnails, and video", async () => {
+test("admin creates, edits, and deletes a course with database-backed media", async () => {
   const suffix = randomUUID();
   const email = `admin-media-${suffix}@example.invalid`;
   const slug = `integration-course-${suffix}`;

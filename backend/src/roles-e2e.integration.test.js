@@ -18,8 +18,110 @@ test("anonymous, learner, and admin permissions and persistence", async () => {
   const adminEmail = `e2e-admin-${suffix}@example.invalid`;
   const freeSlug = `e2e-course-${suffix}`;
   const premiumSlug = `e2e-premium-${suffix}`;
+  const initialCourseData = {
+    description: "Initial course description",
+    headline: "Initial headline",
+    heroDescription: "Initial hero description",
+    rating: "3.5",
+    reviewCount: 12,
+    learners: 25,
+    lessons: 1,
+    duration: "1 hour",
+    durationBand: "1-2 hours",
+    difficulty: "Beginner",
+    topic: "Initial topic",
+    technology: "Initial technology",
+    track: "Initial track",
+    tracks: ["Initial track"],
+    instructors: ["Initial instructor"],
+    languages: ["English"],
+    enrolled: "25 learners enrolled",
+    cpeCredits: "1",
+    fieldOfStudy: "Initial field",
+    deliveryMethod: "Online",
+    accreditation: "Initial accreditation",
+    overviewParagraphs: ["Initial overview"],
+    learnItems: ["Initial outcome"],
+    topics: ["Initial topic"],
+    instructor: { name: "Initial instructor", firstName: "Initial", role: "Teacher", image: "/initial.png", linkedin: "https://example.invalid/initial" },
+    curriculumIntro: "Initial curriculum introduction",
+    curriculum: [{ title: "Initial section", items: [{ id: "initial-lesson", type: "lesson", title: "Initial lesson" }] }],
+    certificates: { heading: "Initial certificate", paragraphs: ["Initial certificate details"], images: ["/initial-certificate.png"] },
+    howItWorks: { heading: "Initial process", tabs: [{ id: "initial-step", label: "Initial", title: "Initial step", body: "Initial step details", image: "/initial-step.png" }] },
+    studentReviews: [{ name: "Initial learner", role: "Initial role", rating: "3", body: "Initial review", image: "/initial-review.png" }],
+    image: "/initial-course.png",
+    previewImage: "/initial-preview.png",
+    badge: { label: "Initial badge", variant: "bestseller" },
+    tags: ["Initial tag"],
+    isNew: false,
+    materials: [],
+  };
+  const updatedCourseData = {
+    description: "Updated course description",
+    headline: "Updated headline",
+    heroDescription: "Updated hero description",
+    rating: "4.9",
+    reviewCount: 87,
+    learners: 250,
+    lessons: 2,
+    duration: "2 weeks",
+    durationBand: "3-4 hours",
+    difficulty: "Advanced",
+    topic: "Updated topic",
+    technology: "Updated technology",
+    track: "Updated track",
+    tracks: ["Updated track", "Secondary track"],
+    instructors: ["Updated instructor", "Second instructor"],
+    languages: ["English", "Urdu", "Hindi"],
+    enrolled: "250 learners enrolled",
+    cpeCredits: "6",
+    fieldOfStudy: "Updated field",
+    deliveryMethod: "Self study",
+    accreditation: "Updated accreditation",
+    overviewParagraphs: ["Updated overview", "Second overview paragraph"],
+    learnItems: ["Updated outcome", "Second outcome"],
+    topics: ["Updated topic", "Second topic"],
+    instructor: { name: "Updated instructor", firstName: "Updated", role: "Senior Teacher", image: "/updated.png", linkedin: "https://example.invalid/updated" },
+    curriculumIntro: "Updated curriculum introduction",
+    curriculum: [{
+      title: "Updated section",
+      items: [
+        { id: "updated-lesson-1", type: "lesson", title: "Updated lesson" },
+        {
+          id: "updated-exercise",
+          type: "exercise",
+          title: "Updated exercise",
+          instructions: "Submit an updated written exercise.",
+          submissionType: "text",
+          maximumMarks: 100,
+          passingMarks: 60,
+          evaluationCriteria: ["Accuracy"],
+          resources: [],
+        },
+        {
+          id: "updated-exam",
+          type: "exam",
+          title: "Updated exam",
+          instructions: "Answer every question.",
+          durationMinutes: 45,
+          passingMarks: 2,
+          questions: [{ type: "mcq", question: "Updated question?", options: ["No", "Yes"], answer: 1, marks: 3 }],
+        },
+      ],
+    }],
+    certificates: { heading: "Updated certificate", paragraphs: ["Updated certificate details"], images: ["/updated-certificate.png", "/updated-certificate-preview.png"] },
+    howItWorks: { heading: "Updated process", tabs: [{ id: "updated-step", label: "Updated", title: "Updated step", body: "Updated step details", image: "/updated-step.png" }] },
+    studentReviews: [{ name: "Updated learner", role: "Updated role", rating: "5", body: "Updated review", image: "/updated-review.png" }],
+    image: "/updated-course.png",
+    previewImage: "/updated-preview.png",
+    badge: { label: "Updated badge", variant: "trending" },
+    tags: ["Updated tag"],
+    isNew: true,
+    materials: [],
+  };
   const stateKey = `e2e-state-${suffix}`;
   const communityPosts = [];
+  const mediaIds = [];
   let freeCourseCreated = false;
   let premiumCourseCreated = false;
 
@@ -52,6 +154,16 @@ test("anonymous, learner, and admin permissions and persistence", async () => {
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     const payload = response.status === 204 ? null : await response.json();
+    return { response, payload };
+  }
+
+  async function requestRaw(path, { method = "POST", cookie, body, headers = {} } = {}) {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: { ...(cookie ? { cookie } : {}), ...headers },
+      body,
+    });
+    const payload = await response.json();
     return { response, payload };
   }
 
@@ -98,20 +210,197 @@ test("anonymous, learner, and admin permissions and persistence", async () => {
       body: {
         slug: freeSlug,
         title: "Temporary E2E Course",
-        data: { description: "Test-only course", curriculum: [{ number: 1, items: [{ id: "lesson-1", type: "lesson" }] }], materials: [] },
+        data: {
+          description: "Test-only course",
+          curriculum: [{
+            number: 1,
+            title: "Test section",
+            items: [
+              { id: "lesson-1", type: "lesson", title: "Test video" },
+              { id: "reading-1", type: "reading", title: "Test notes", content: "Persistent reading notes." },
+              {
+                id: "quiz-1",
+                type: "quiz",
+                title: "Test quiz",
+                questions: [{ question: "Which choice is correct?", options: ["Wrong", "Correct"], answer: 1, explanation: "The second choice is correct." }],
+              },
+              {
+                id: "exercise-1",
+                type: "exercise",
+                title: "Test exercise",
+                description: "Submit a written response and an attachment.",
+                instructions: "Explain the solution and attach your supporting file.",
+                submissionType: "text_file",
+                maximumMarks: 100,
+                passingMarks: 60,
+                evaluationCriteria: ["Correctness", "Clarity"],
+                resources: ["https://example.invalid/resource"],
+              },
+              {
+                id: "exam-1",
+                type: "exam",
+                title: "Test exam",
+                instructions: "Answer the multiple-choice, true/false, and short-answer questions.",
+                durationMinutes: 30,
+                passingMarks: 4,
+                questions: [
+                  { type: "mcq", question: "Which choice is correct?", options: ["Wrong", "Correct"], answer: 1, marks: 2 },
+                  { type: "true_false", question: "Skill Vexa is an LMS.", answer: true, marks: 2 },
+                  { type: "short_answer", question: "Name the course platform.", answer: "Skill Vexa", marks: 2 },
+                ],
+              },
+            ],
+          }],
+          materials: [],
+        },
         published: true,
         accessLevel: "free",
       },
     });
     assert.equal(createdFree.response.status, 201);
     freeCourseCreated = true;
+    const publicCourseData = await request(`/api/content/course/${freeSlug}`, { cookie: studentCookie });
+    assert.equal(publicCourseData.response.status, 200);
+    assert.equal(publicCourseData.payload.item.curriculum[0].items[1].content, "Persistent reading notes.");
+    assert.equal("answer" in publicCourseData.payload.item.curriculum[0].items[2].questions[0], false);
+    const checkedIncorrectAnswer = await request(`/api/content/course/${freeSlug}/quiz/answer`, {
+      method: "POST",
+      cookie: studentCookie,
+      body: { itemId: "quiz-1", questionIndex: 0, answerIndex: 0 },
+    });
+    assert.deepEqual(checkedIncorrectAnswer.payload, {
+      correct: false,
+      correctIndex: 1,
+      correctAnswer: "Correct",
+      explanation: "The second choice is correct.",
+    });
+    const checkedCorrectAnswer = await request(`/api/content/course/${freeSlug}/quiz/answer`, {
+      method: "POST",
+      cookie: studentCookie,
+      body: { itemId: "quiz-1", questionIndex: 0, answerIndex: 1 },
+    });
+    assert.equal(checkedCorrectAnswer.response.status, 200);
+    assert.equal(checkedCorrectAnswer.payload.correct, true);
+    assert.equal((await request(`/api/content/course/${freeSlug}/quiz/answer`, {
+      method: "POST",
+      cookie: studentCookie,
+      body: { itemId: "quiz-1", questionIndex: 5, answerIndex: 1 },
+    })).response.status, 404);
+    const publicExam = publicCourseData.payload.item.curriculum[0].items[4];
+    assert.equal("answer" in publicExam.questions[0], false);
+    assert.equal(publicCourseData.payload.item.curriculum[0].items[3].maximumMarks, 100);
+
+    const upload = await requestRaw(`/api/content/course/${freeSlug}/exercises/exercise-1/submission-file`, {
+      cookie: studentCookie,
+      body: Buffer.from("test attachment"),
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-File-Name": encodeURIComponent("exercise-response.txt"),
+        "X-File-Type": "text/plain",
+      },
+    });
+    assert.equal(upload.response.status, 201);
+    const attachmentId = upload.payload.attachment.id;
+    mediaIds.push(attachmentId);
+    const uploadedContent = await fetch(`${baseUrl}/api/media/${attachmentId}`, { headers: { cookie: studentCookie } });
+    assert.equal(uploadedContent.status, 200);
+    assert.equal(await uploadedContent.text(), "test attachment");
+    const exerciseSubmission = await request(`/api/content/course/${freeSlug}/exercises/exercise-1/submissions`, {
+      method: "POST",
+      cookie: studentCookie,
+      body: { text: "My exercise response.", attachmentId },
+    });
+    assert.equal(exerciseSubmission.response.status, 201);
+    assert.equal(exerciseSubmission.payload.submission.status, "submitted");
+    assert.equal(exerciseSubmission.payload.submission.text, "My exercise response.");
+    const learnerSubmissions = await request(`/api/content/course/${freeSlug}/exercises/exercise-1/submissions`, { cookie: studentCookie });
+    assert.equal(learnerSubmissions.payload.items[0].attachment.fileName, "exercise-response.txt");
+    assert.deepEqual((await request(`/api/content/course/${freeSlug}/exercises/exercise-1/submissions`, { cookie: peerCookie })).payload.items, []);
+    const adminSubmissions = await request(`/api/content/course/${freeSlug}/exercises/exercise-1/submissions`, { cookie: adminCookie });
+    assert.equal(adminSubmissions.payload.items[0].learnerEmail, studentEmail);
+    const gradedSubmission = await request(`/api/admin/content/course/${freeSlug}/exercises/exercise-1/submissions/${exerciseSubmission.payload.submission.id}/grade`, {
+      method: "PATCH",
+      cookie: adminCookie,
+      body: { marksAwarded: 85, feedback: "Clear explanation." },
+    });
+    assert.equal(gradedSubmission.payload.submission.status, "graded");
+    assert.equal(gradedSubmission.payload.submission.marksAwarded, 85);
+    const learnerGrade = await request(`/api/content/course/${freeSlug}/exercises/exercise-1/submissions`, { cookie: studentCookie });
+    assert.equal(learnerGrade.payload.items[0].feedback, "Clear explanation.");
+    assert.equal((await request(`/api/admin/content/course/${freeSlug}/exercises/exercise-1/submissions/${exerciseSubmission.payload.submission.id}/grade`, {
+      method: "PATCH",
+      cookie: adminCookie,
+      body: { marksAwarded: 101, feedback: "Invalid grade." },
+    })).response.status, 400);
+
+    const startedExam = await request(`/api/content/course/${freeSlug}/exams/exam-1/attempts`, {
+      method: "POST",
+      cookie: studentCookie,
+      body: {},
+    });
+    assert.equal(startedExam.response.status, 201);
+    assert.equal(startedExam.payload.questions.length, 3);
+    assert.equal("answer" in startedExam.payload.questions[0], false);
+    const savedAnswers = [1, true, "Skill Vexa"];
+    assert.equal((await request(`/api/content/course/${freeSlug}/exams/exam-1/attempts/${startedExam.payload.attemptId}`, {
+      method: "PATCH",
+      cookie: studentCookie,
+      body: { answers: savedAnswers },
+    })).response.status, 200);
+    const resumedExam = await request(`/api/content/course/${freeSlug}/exams/exam-1/attempts`, {
+      method: "POST",
+      cookie: studentCookie,
+      body: {},
+    });
+    assert.equal(resumedExam.payload.attemptId, startedExam.payload.attemptId);
+    assert.deepEqual(resumedExam.payload.answers, savedAnswers);
+    const examSubmission = await request(`/api/content/course/${freeSlug}/exams/exam-1/submit`, {
+      method: "POST",
+      cookie: studentCookie,
+      body: { attemptId: startedExam.payload.attemptId, answers: savedAnswers },
+    });
+    assert.equal(examSubmission.response.status, 200);
+    assert.equal(examSubmission.payload.attempt.status, "submitted");
+    assert.equal(examSubmission.payload.attempt.score, 4);
+    assert.equal(examSubmission.payload.attempt.passed, null);
+    assert.equal(examSubmission.payload.attempt.pendingManualGrading, true);
+    assert.equal(examSubmission.payload.attempt.questions[2].answer, "Skill Vexa");
+    assert.equal((await request(`/api/content/course/${freeSlug}/exams/exam-1/submit`, {
+      method: "POST",
+      cookie: studentCookie,
+      body: { attemptId: startedExam.payload.attemptId, answers: savedAnswers },
+    })).response.status, 409);
+    const adminAttempts = await request(`/api/content/course/${freeSlug}/exams/exam-1/attempts`, { cookie: adminCookie });
+    assert.equal(adminAttempts.payload.items[0].learner, "E2E Student");
+    assert.deepEqual(adminAttempts.payload.items[0].answers, savedAnswers);
+    const gradedAttempt = await request(`/api/admin/content/course/${freeSlug}/exams/exam-1/attempts/${startedExam.payload.attemptId}/grade`, {
+      method: "PATCH",
+      cookie: adminCookie,
+      body: { questionMarks: [2, 2, 2], feedback: "All questions correct." },
+    });
+    assert.equal(gradedAttempt.payload.attempt.status, "graded");
+    assert.equal(gradedAttempt.payload.attempt.score, 6);
+    assert.equal(gradedAttempt.payload.attempt.passed, true);
+    const persistedExamResult = await request(`/api/content/course/${freeSlug}/exams/exam-1/attempts`, { cookie: studentCookie });
+    assert.equal(persistedExamResult.payload.items[0].score, 6);
+    assert.equal(persistedExamResult.payload.items[0].feedback, "All questions correct.");
+
     const createdPremium = await request("/api/admin/content/course", {
       method: "POST",
       cookie: adminCookie,
-      body: { slug: premiumSlug, title: "Temporary Premium Course", data: {}, published: true, accessLevel: "premium" },
+      body: { slug: premiumSlug, title: "Temporary Premium Course", data: initialCourseData, published: true, accessLevel: "premium" },
     });
     assert.equal(createdPremium.response.status, 201);
     premiumCourseCreated = true;
+    const createdPremiumDetail = await request(`/api/content/course/${premiumSlug}`, { cookie: adminCookie });
+    assert.equal(createdPremiumDetail.response.status, 200);
+    assert.deepEqual(createdPremiumDetail.payload.item, {
+      ...initialCourseData,
+      id: premiumSlug,
+      title: "Temporary Premium Course",
+      accessLevel: "premium",
+      updatedAt: createdPremiumDetail.payload.item.updatedAt,
+    });
 
     assert.equal((await request(`/api/content/course/${freeSlug}`)).response.status, 200);
     const anonymousPremium = await request(`/api/content/course/${premiumSlug}`);
@@ -148,7 +437,11 @@ test("anonymous, learner, and admin permissions and persistence", async () => {
       body: { contentType: "course", contentSlug: freeSlug },
     });
     assert.equal(duplicateEnrollment.response.status, 201);
-    assert.equal((await request("/api/me/enrollments", { cookie: studentCookie })).payload.items.filter((item) => item.content_slug === freeSlug).length, 1);
+    const enrolledCourses = await request("/api/me/enrollments", { cookie: studentCookie });
+    const enrolledCourse = enrolledCourses.payload.items.find((item) => item.content_slug === freeSlug);
+    assert.ok(enrolledCourse);
+    assert.equal(enrolledCourse.data.curriculum[0].items[1].content, "Persistent reading notes.");
+    assert.equal("answer" in enrolledCourse.data.curriculum[0].items[2].questions[0], false);
     const premiumEnrollment = await request("/api/me/enrollments", {
       method: "POST",
       cookie: studentCookie,
@@ -177,21 +470,44 @@ test("anonymous, learner, and admin permissions and persistence", async () => {
     const question = await request("/api/community/posts", {
       method: "POST",
       cookie: studentCookie,
-      body: { kind: "question", title: "E2E test question?", body: "This question is created for the role integration test." },
+      body: {
+        kind: "question",
+        title: "E2E test question?",
+        body: "This question is created for the role integration test.",
+        courseSlug: freeSlug,
+        sectionNumber: 1,
+        sectionTitle: "Test section",
+        lessonId: "lesson-1",
+        lessonTitle: "Test video",
+      },
     });
     assert.equal(question.response.status, 201);
     communityPosts.push(question.payload.item.id);
-    assert.ok((await request("/api/community/posts?kind=question", { cookie: studentCookie })).payload.items.some((item) => item.id === question.payload.item.id));
+    assert.equal(question.payload.item.courseSlug, freeSlug);
+    assert.equal(question.payload.item.sectionTitle, "Test section");
+    const learnerQuestions = await request("/api/community/posts?kind=question", { cookie: studentCookie });
+    assert.ok(learnerQuestions.payload.items.some((item) => item.id === question.payload.item.id));
+    const adminNotifications = await request("/api/admin/qa-hub/notifications", { cookie: adminCookie });
+    assert.ok(adminNotifications.payload.items.some((item) => item.id === question.payload.item.id));
+    const adminQuestionList = await request("/api/admin/qa-hub/questions", { cookie: adminCookie });
+    const questionDetails = adminQuestionList.payload.items.find((item) => item.id === question.payload.item.id);
+    assert.equal(questionDetails.authorEmail, studentEmail);
+    assert.equal(questionDetails.lessonTitle, "Test video");
     assert.equal((await request(`/api/community/posts/${question.payload.item.id}/reactions`, {
       method: "POST",
       cookie: studentCookie,
       body: { reaction: "vote", active: true },
     })).response.status, 204);
-    assert.equal((await request(`/api/community/posts/${question.payload.item.id}/comments`, {
+    const reply = await request(`/api/community/posts/${question.payload.item.id}/comments`, {
       method: "POST",
-      cookie: peerCookie,
+      cookie: adminCookie,
       body: { body: "A test-only answer to confirm comments persist." },
-    })).response.status, 201);
+    });
+    assert.equal(reply.response.status, 201);
+    assert.equal(reply.payload.comment.isAdmin, true);
+    const answeredQuestion = await request("/api/community/posts?kind=question", { cookie: studentCookie });
+    assert.equal(answeredQuestion.payload.items.find((item) => item.id === question.payload.item.id).comments[0].text, "A test-only answer to confirm comments persist.");
+    assert.equal((await request("/api/admin/qa-hub/notifications", { cookie: adminCookie })).payload.items.some((item) => item.id === question.payload.item.id), false);
     assert.equal((await request(`/api/community/posts/${question.payload.item.id}`, { method: "DELETE", cookie: peerCookie })).response.status, 403);
     assert.equal((await request(`/api/community/posts/${question.payload.item.id}`, { method: "DELETE", cookie: studentCookie })).response.status, 204);
     communityPosts.pop();
@@ -212,6 +528,24 @@ test("anonymous, learner, and admin permissions and persistence", async () => {
     assert.equal(updateContent.response.status, 200);
     assert.equal((await request(`/api/content/course/${freeSlug}`)).payload.item.title, "Updated Temporary E2E Course");
     assert.equal((await request(`/api/admin/content/course/${freeSlug}`, { method: "DELETE", cookie: adminCookie })).response.status, 409);
+
+    const updatePremium = await request(`/api/admin/content/course/${premiumSlug}`, {
+      method: "PUT",
+      cookie: adminCookie,
+      body: { title: "Updated Premium Course", data: updatedCourseData, published: true, accessLevel: "premium" },
+    });
+    assert.equal(updatePremium.response.status, 200);
+    const premiumDetail = await request(`/api/content/course/${premiumSlug}`, { cookie: adminCookie });
+    assert.equal(premiumDetail.response.status, 200);
+    assert.deepEqual(premiumDetail.payload.item, {
+      ...updatedCourseData,
+      id: premiumSlug,
+      title: "Updated Premium Course",
+      accessLevel: "premium",
+      updatedAt: premiumDetail.payload.item.updatedAt,
+    });
+    const adminCourseList = await request("/api/content/course", { cookie: adminCookie });
+    assert.deepEqual(adminCourseList.payload.items.find((item) => item.id === premiumSlug), premiumDetail.payload.item);
 
     const userList = await request("/api/admin/users?limit=200", { cookie: adminCookie });
     assert.equal(userList.response.status, 200);
@@ -252,6 +586,7 @@ test("anonymous, learner, and admin permissions and persistence", async () => {
       server.close((error) => error ? reject(error) : resolve());
       server.closeIdleConnections?.();
     });
+    if (mediaIds.length) await pool.query("DELETE FROM media_assets WHERE id = ANY($1::uuid[])", [mediaIds]);
     await pool.query("DELETE FROM community_posts WHERE id = ANY($1::uuid[])", [communityPosts]);
     await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [[student.id, peer.id, admin.id]]);
     if (freeCourseCreated) {

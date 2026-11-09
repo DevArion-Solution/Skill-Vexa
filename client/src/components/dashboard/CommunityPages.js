@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiAtSign, FiBookOpen, FiBookmark, FiEye, FiFilter, FiHash, FiHeart, FiMessageCircle, FiMessageSquare, FiMoreVertical, FiSearch, FiSend, FiThumbsUp, FiZap } from "react-icons/fi";
 import { TbArrowsSort } from "react-icons/tb";
@@ -13,17 +14,24 @@ import { apiRequest } from "@/lib/api";
 
 /* --------------------------------- Q&A Hub --------------------------------- */
 
-function AskQuestionModal({ open, onClose, onSubmit, courseRecords }) {
+function AskQuestionModal({ open, onClose, onSubmit, courseRecords, prefill }) {
   const [title, setTitle] = useState("");
-  const [course, setCourse] = useState("");
+  const [course, setCourse] = useState(prefill.course || "");
+  const [sectionNumber, setSectionNumber] = useState(prefill.section || "");
+  const [lessonId, setLessonId] = useState(prefill.lesson || "");
   const [body, setBody] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const reset = () => {
     setTitle("");
     setCourse("");
+    setSectionNumber("");
+    setLessonId("");
     setBody("");
   };
+  const selectedCourse = courseRecords.find((item) => item.id === course);
+  const selectedSection = selectedCourse?.curriculum?.[Number(sectionNumber) - 1];
+  const lessons = (selectedSection?.items || []).filter((item) => ["lesson", "reading", "quiz", "exercise"].includes(item.type));
   return (
     <Modal open={open} onClose={() => { reset(); onClose(); }} className="max-w-[640px]" label="Ask a question">
       <form
@@ -34,7 +42,15 @@ function AskQuestionModal({ open, onClose, onSubmit, courseRecords }) {
           setSubmitting(true);
           setError("");
           try {
-            await onSubmit({ title: title.trim(), course, excerpt: body.trim() });
+            await onSubmit({
+              title: title.trim(),
+              course,
+              sectionNumber: sectionNumber ? Number(sectionNumber) : undefined,
+              sectionTitle: selectedSection?.title || "",
+              lessonId,
+              lessonTitle: lessons.find((item) => item.id === lessonId)?.title || "",
+              excerpt: body.trim(),
+            });
             reset();
             onClose();
           } catch (requestError) {
@@ -47,10 +63,24 @@ function AskQuestionModal({ open, onClose, onSubmit, courseRecords }) {
         <p className="text-[22px] font-semibold">Ask a question</p>
         <p className="mt-1 text-[14px] text-[#748190]">Be specific and mention the lesson or exercise you&apos;re stuck on.</p>
         <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Question title" className="mt-5 h-11 w-full rounded-[6px] border border-[#D5D9DF] px-3 text-[14px] outline-none focus:border-[#2563EB]" />
-        <select value={course} onChange={(event) => setCourse(event.target.value)} className="mt-3 h-11 w-full rounded-[6px] border border-[#D5D9DF] px-3 text-[14px] outline-none focus:border-[#2563EB]">
+        <select value={course} onChange={(event) => { setCourse(event.target.value); setSectionNumber(""); setLessonId(""); }} className="mt-3 h-11 w-full rounded-[6px] border border-[#D5D9DF] px-3 text-[14px] outline-none focus:border-[#2563EB]">
           <option value="">Related course (optional)</option>
-          {courseRecords.map((item) => <option key={item.id} value={item.title}>{item.title}</option>)}
+          {courseRecords.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
         </select>
+        {selectedCourse?.curriculum?.length ? (
+          <>
+            <select value={sectionNumber} onChange={(event) => { setSectionNumber(event.target.value); setLessonId(""); }} className="mt-3 h-11 w-full rounded-[6px] border border-[#D5D9DF] px-3 text-[14px] outline-none focus:border-[#2563EB]">
+              <option value="">Course section (optional)</option>
+              {selectedCourse.curriculum.map((section, index) => <option key={section.number || index + 1} value={index + 1}>{section.number || index + 1}. {section.title}</option>)}
+            </select>
+            {lessons.length ? (
+              <select value={lessonId} onChange={(event) => setLessonId(event.target.value)} className="mt-3 h-11 w-full rounded-[6px] border border-[#D5D9DF] px-3 text-[14px] outline-none focus:border-[#2563EB]">
+                <option value="">Course lesson (optional)</option>
+                {lessons.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+              </select>
+            ) : null}
+          </>
+        ) : null}
         <textarea value={body} onChange={(event) => setBody(event.target.value)} rows={5} placeholder="Describe your question..." className="mt-3 w-full resize-none rounded-[6px] border border-[#D5D9DF] p-3 text-[14px] outline-none focus:border-[#2563EB]" />
         {error ? <p role="alert" className="mt-3 text-sm text-red-700">{error}</p> : null}
         <div className="mt-5 flex justify-end">
@@ -64,8 +94,9 @@ function AskQuestionModal({ open, onClose, onSubmit, courseRecords }) {
 const sortOptions = ["Newest", "Most viewed", "Unanswered"];
 
 export function QaHubPage() {
-  const { value: questions } = useApiConfig("sampleQuestions", []);
-  const { value: popular } = useApiConfig("popularQuestions", []);
+  const user = useCurrentUser();
+  const admin = user?.role === "admin";
+  const searchParams = useSearchParams();
   const { items: courseRecords } = useApiContent("course");
   const [query, setQuery] = useState("");
   const [askOpen, setAskOpen] = useState(false);
@@ -74,17 +105,26 @@ export function QaHubPage() {
   const [sort, setSort] = useState(sortOptions[0]);
   const [communityQuestions, setCommunityQuestions] = useState([]);
   const [communityError, setCommunityError] = useState("");
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [replyErrors, setReplyErrors] = useState({});
+  const [replying, setReplying] = useState({});
+  const questionId = searchParams.get("question");
+  const prefill = {
+    course: searchParams.get("course") || "",
+    section: searchParams.get("section") || "",
+    lesson: searchParams.get("lesson") || "",
+  };
   useEffect(() => {
     let active = true;
-    apiRequest("/api/community/posts?kind=question")
+    apiRequest(admin ? "/api/admin/qa-hub/questions" : "/api/community/posts?kind=question")
       .then(({ items }) => { if (active) setCommunityQuestions(items); })
       .catch((requestError) => { if (active) setCommunityError(requestError.message); });
     return () => { active = false; };
-  }, []);
+  }, [admin]);
   const savedQuestions = communityQuestions.map((item) => ({
-    ...item, excerpt: item.body, votes: item.reactions, views: 0, lastAnswered: null,
+    ...item, excerpt: item.body, votes: item.reactions || 0, views: 0, answers: item.comments?.length || item.answers || 0, lastAnswered: null,
   }));
-  const all = useMemo(() => [...savedQuestions, ...questions], [savedQuestions, questions]);
+  const all = useMemo(() => savedQuestions, [savedQuestions]);
   const courses = [...new Set(all.map((question) => question.course).filter(Boolean))];
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -93,6 +133,31 @@ export function QaHubPage() {
     if (sort === "Unanswered") list = list.filter((item) => item.answers === 0);
     return list;
   }, [all, query, courseFilter, sort]);
+  useEffect(() => {
+    if (!questionId) return;
+    document.getElementById(`qa-question-${questionId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [questionId, results.length]);
+
+  async function submitReply(question) {
+    const body = (replyDrafts[question.id] || "").trim();
+    if (!body) return;
+    setReplying((items) => ({ ...items, [question.id]: true }));
+    setReplyErrors((items) => ({ ...items, [question.id]: "" }));
+    try {
+      const { comment } = await apiRequest(`/api/community/posts/${encodeURIComponent(question.id)}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ body }),
+      });
+      setCommunityQuestions((items) => items.map((item) => item.id === question.id
+        ? { ...item, comments: [...(item.comments || []), comment], answers: (item.answers || 0) + 1 }
+        : item));
+      setReplyDrafts((items) => ({ ...items, [question.id]: "" }));
+    } catch (error) {
+      setReplyErrors((items) => ({ ...items, [question.id]: error.message }));
+    } finally {
+      setReplying((items) => ({ ...items, [question.id]: false }));
+    }
+  }
 
   return (
     <div>
@@ -136,7 +201,7 @@ export function QaHubPage() {
             {communityError ? <p role="alert" className="mb-4 text-sm text-red-700">Community posts could not be loaded: {communityError}</p> : null}
             <ul className="space-y-3">
               {results.map((item) => (
-                <li key={item.id} className="rounded-[10px] bg-white p-5 shadow-[0_4px_14px_rgba(15,23,42,0.08)]">
+                <li id={`qa-question-${item.id}`} key={item.id} className={`rounded-[10px] bg-white p-5 shadow-[0_4px_14px_rgba(15,23,42,0.08)] ${questionId === item.id ? "ring-2 ring-[#2563EB]" : ""}`}>
                   <div className="flex items-center gap-3">
                     <Avatar name={item.author} size="h-8 w-8" />
                     <span className="text-[13px] font-semibold text-[#2563EB]">{item.author}</span>
@@ -148,41 +213,61 @@ export function QaHubPage() {
                   </div>
                   <p className="mt-3 text-[15px] font-semibold text-[#0F172A]">{item.title}</p>
                   <p className="mt-1 line-clamp-1 text-[13px] text-[#545C69]">{item.excerpt}</p>
+                  {admin && item.authorEmail ? <p className="mt-2 text-xs text-[#748190]">{item.authorEmail}</p> : null}
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#748190]">
-                    <span>{item.course || "General"}</span>
+                    <span>{item.course || "General"}{item.sectionTitle ? ` · ${item.sectionTitle}` : ""}{item.lessonTitle ? ` · ${item.lessonTitle}` : ""}</span>
                     <span className="inline-flex items-center gap-3">
                       {item.lastAnswered ? <span>Last answered: {item.lastAnswered}</span> : null}
                       <span className="inline-flex items-center gap-1"><FiEye className="h-3.5 w-3.5" /> {item.views} views</span>
                     </span>
                   </div>
+                  {item.comments?.length ? (
+                    <ul className="mt-4 space-y-2 border-t border-[#EEF0F3] pt-3">
+                      {item.comments.map((comment) => (
+                        <li key={comment.id} className={`rounded-md p-3 text-sm ${comment.isAdmin ? "bg-[#EFF4FF]" : "bg-[#F8FAFC]"}`}>
+                          <p className="font-semibold text-[#0F172A]">{comment.author}{comment.isAdmin ? " · Admin" : ""}</p>
+                          <p className="mt-1 whitespace-pre-wrap text-[#545C69]">{comment.text}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {admin ? (
+                    <div className="mt-3">
+                      <textarea value={replyDrafts[item.id] || ""} onChange={(event) => setReplyDrafts((items) => ({ ...items, [item.id]: event.target.value }))} rows={2} maxLength={2000} placeholder="Write an answer..." className="w-full rounded-md border border-[#D5D9DF] p-3 text-sm outline-none focus:border-[#2563EB]" />
+                      {replyErrors[item.id] ? <p role="alert" className="mt-1 text-xs text-red-700">{replyErrors[item.id]}</p> : null}
+                      <button type="button" disabled={replying[item.id] || !(replyDrafts[item.id] || "").trim()} onClick={() => submitReply(item)} className="mt-2 h-9 rounded bg-[#2563EB] px-4 text-sm font-semibold text-white disabled:opacity-50">{replying[item.id] ? "Sending…" : "Reply"}</button>
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>
           </div>
           <aside className="h-fit rounded-[12px] bg-[#F0F0F2] p-4">
-            <p className="text-[13px] font-semibold text-[#545C69]">Popular questions</p>
-            <ul className="mt-3 space-y-3">
-              {popular.map((item) => (
-                <li key={item.title} className="rounded-[10px] bg-white p-4 shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
-                  <div className="flex items-center justify-between text-[12px]">
-                    <span className="font-semibold text-[#2563EB] underline">{item.author}</span>
-                    <span className="inline-flex items-center gap-2 text-[#545C69]">{item.votes} <FiThumbsUp className="h-3 w-3" /> {item.answers} <FiMessageSquare className="h-3 w-3" /></span>
-                  </div>
-                  <p className="mt-2 text-[13px] font-semibold text-[#0F172A]">{item.title}</p>
-                </li>
-              ))}
-            </ul>
+            <p className="text-[13px] font-semibold text-[#545C69]">Questions from learners</p>
+            <p className="mt-2 text-sm leading-6 text-[#748190]">Questions and instructor answers are shared here to help the whole learning community.</p>
           </aside>
         </div>
       </PageContainer>
       <AskQuestionModal
+        key={`${askOpen}-${prefill.course}-${prefill.section}-${prefill.lesson}`}
         open={askOpen}
         onClose={() => setAskOpen(false)}
         courseRecords={courseRecords}
+        prefill={prefill}
         onSubmit={async (question) => {
           const { item } = await apiRequest("/api/community/posts", {
             method: "POST",
-            body: JSON.stringify({ kind: "question", title: question.title, body: question.excerpt, course: question.course }),
+            body: JSON.stringify({
+              kind: "question",
+              title: question.title,
+              body: question.excerpt,
+              course: courseRecords.find((course) => course.id === question.course)?.title || "",
+              courseSlug: question.course,
+              sectionNumber: question.sectionNumber,
+              sectionTitle: question.sectionTitle,
+              lessonId: question.lessonId,
+              lessonTitle: question.lessonTitle,
+            }),
           });
           setCommunityQuestions((items) => [item, ...items]);
         }}

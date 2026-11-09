@@ -262,7 +262,19 @@ function SearchBar({ open, onClose }) {
   );
 }
 
-function NotificationsPanel({ onClose }) {
+function NotificationsPanel({ onClose, isAdmin }) {
+  const [questions, setQuestions] = useState([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    let active = true;
+    const load = () => apiRequest("/api/admin/qa-hub/notifications")
+      .then(({ items }) => { if (active) { setQuestions(items); setError(""); } })
+      .catch((requestError) => { if (active) setError(requestError.message); });
+    load();
+    const interval = window.setInterval(load, 30_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [isAdmin]);
   return (
     <div className="fixed bottom-0 right-0 top-16 z-50 w-full max-w-[404px] bg-white/80 px-6 pb-14 pt-6 text-[#0F172A] shadow-[0_4px_15px_rgba(0,0,0,0.15)] backdrop-blur-[15px]">
       <div className="flex items-center justify-between pb-5 pr-2">
@@ -271,7 +283,19 @@ function NotificationsPanel({ onClose }) {
           See all <FiArrowRight className="h-5 w-5" />
         </Link>
       </div>
-      <p className="mt-8 text-center text-[14px] text-[#748190]">No new notifications</p>
+      {error ? <p role="alert" className="mt-4 text-sm text-red-700">{error}</p> : null}
+      {questions.length ? (
+        <ul className="divide-y divide-[#E5E7EB]">
+          {questions.map((question) => (
+            <li key={question.id}>
+              <Link href={`/admin/qa-hub?question=${encodeURIComponent(question.id)}`} onClick={onClose} className="block py-4 hover:bg-white/60">
+                <p className="font-semibold text-[#0F172A]">{question.title}</p>
+                <p className="mt-1 text-xs text-[#748190]">{question.author}{question.course ? ` · ${question.course}` : ""}</p>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : !error ? <p className="mt-8 text-center text-[14px] text-[#748190]">{isAdmin ? "No unanswered questions" : "No new notifications"}</p> : null}
     </div>
   );
 }
@@ -383,9 +407,20 @@ function HeaderActions({ menu, setMenu }) {
   const router = useRouter();
   const user = useCurrentUser();
   const [bugOpen, setBugOpen] = useState(false);
+  const [unansweredCount, setUnansweredCount] = useState(0);
   const ref = useClickOutside(() => setMenu(null), Boolean(menu) && menu !== "notifications");
   const toggle = (name) => setMenu((current) => (current === name ? null : name));
   const iconButton = "grid h-9 w-9 place-items-center rounded-full text-[#9BA3AE] hover:bg-white/10 hover:text-white";
+  useEffect(() => {
+    if (user?.role !== "admin") return undefined;
+    let active = true;
+    const load = () => apiRequest("/api/admin/qa-hub/notifications")
+      .then(({ items }) => { if (active) setUnansweredCount(items.length); })
+      .catch((error) => { if (active) console.error("Could not load admin notifications:", error); });
+    load();
+    const interval = window.setInterval(load, 30_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [user?.role]);
 
   return (
     <nav ref={ref} className="flex items-center gap-2 sm:gap-4">
@@ -409,10 +444,11 @@ function HeaderActions({ menu, setMenu }) {
         <SearchBar open={menu === "search"} onClose={() => setMenu(null)} />
       </div>
 
-      <button type="button" onClick={() => toggle("notifications")} aria-label="Notifications" aria-expanded={menu === "notifications"} className={`${iconButton} ${menu === "notifications" ? "bg-white/10 text-white" : ""}`}>
+      <button type="button" onClick={() => toggle("notifications")} aria-label="Notifications" aria-expanded={menu === "notifications"} className={`${iconButton} relative ${menu === "notifications" ? "bg-white/10 text-white" : ""}`}>
         <FiBell className="h-5 w-5" />
+        {user?.role === "admin" && unansweredCount ? <span className="absolute -right-0.5 -top-0.5 grid min-h-4 min-w-4 place-items-center rounded-full bg-[#DC2626] px-1 text-[9px] font-bold text-white">{unansweredCount > 9 ? "9+" : unansweredCount}</span> : null}
       </button>
-      {menu === "notifications" ? <NotificationsPanel onClose={() => setMenu(null)} /> : null}
+      {menu === "notifications" ? <NotificationsPanel onClose={() => setMenu(null)} isAdmin={user?.role === "admin"} /> : null}
 
       <div className="relative">
         <button type="button" onClick={() => toggle("profile")} aria-label="Profile menu" aria-expanded={menu === "profile"} className="grid h-9 w-9 place-items-center rounded-full bg-[#2563EB] text-[13px] font-semibold text-white ring-2 ring-white/15 hover:ring-white/40">

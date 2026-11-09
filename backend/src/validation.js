@@ -48,6 +48,11 @@ export const communityPostSchema = z.discriminatedUnion("kind", [
     title: z.string().trim().min(5).max(200),
     body: z.string().trim().min(10).max(10_000),
     course: z.string().trim().max(180).optional().default(""),
+    courseSlug: z.string().trim().max(180).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/).optional(),
+    sectionNumber: z.number().int().positive().optional(),
+    sectionTitle: z.string().trim().max(180).optional(),
+    lessonId: z.string().trim().max(180).optional(),
+    lessonTitle: z.string().trim().max(180).optional(),
   }),
   z.object({
     kind: z.literal("feed"),
@@ -61,6 +66,27 @@ export const communityPostSchema = z.discriminatedUnion("kind", [
 ]);
 export const communityCommentSchema = z.object({
   body: z.string().trim().min(1).max(2000),
+});
+export const quizAnswerSchema = z.object({
+  itemId: z.string().trim().min(1).max(180),
+  questionIndex: z.number().int().nonnegative(),
+  answerIndex: z.number().int().nonnegative(),
+});
+export const exerciseSubmissionSchema = z.object({
+  text: z.string().trim().max(20_000).optional().default(""),
+  attachmentId: z.string().uuid().optional(),
+}).refine((value) => value.text.length > 0 || Boolean(value.attachmentId), "Provide text or attach a file.");
+export const exerciseGradeSchema = z.object({
+  marksAwarded: z.number().nonnegative(),
+  feedback: z.string().trim().max(5000).optional().default(""),
+});
+export const examAttemptSchema = z.object({
+  attemptId: z.string().uuid(),
+  answers: z.array(z.union([z.number().int().nonnegative(), z.boolean(), z.string().max(5000), z.null()])),
+});
+export const examGradeSchema = z.object({
+  questionMarks: z.array(z.number().nonnegative()),
+  feedback: z.string().trim().max(5000).optional().default(""),
 });
 export const communityReactionSchema = z.object({
   reaction: z.enum(["like", "vote"]),

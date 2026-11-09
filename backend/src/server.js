@@ -6,7 +6,7 @@ import rateLimit from "express-rate-limit";
 import { config } from "./config.js";
 import { inTransaction, pool } from "./db.js";
 import { asyncHandler, errorHandler, HttpError } from "./errors.js";
-import { adminUserUpdateSchema, billingPlanSchema, careerQuizSchema, changePasswordSchema, communityCommentSchema, communityPostSchema, communityReactionSchema, contactSchema, contentSchema, loginSchema, parseBody, resetPasswordSchema, resetRequestSchema, signupSchema, stateSchema } from "./validation.js";
+import { adminUserUpdateSchema, billingPlanSchema, careerQuizSchema, changePasswordSchema, communityCommentSchema, communityPostSchema, communityReactionSchema, contactSchema, contentSchema, examAttemptSchema, examGradeSchema, exerciseGradeSchema, exerciseSubmissionSchema, loginSchema, parseBody, quizAnswerSchema, resetPasswordSchema, resetRequestSchema, signupSchema, stateSchema } from "./validation.js";
 import { inspectMediaUpload } from "./services/media.js";
 import {
   clearSessionCookie,
@@ -29,6 +29,104 @@ import { createBillingPortalSession, createCheckoutSession, getBillingSummary, h
 import { cloudinaryMediaMetadata, cloudinarySignature, deleteCloudinaryAsset, getCloudinaryAsset } from "./services/cloudinary.js";
 
 const app = express();
+function publicContentData(data, type, isAdmin) {
+  if (isAdmin || !["course", "public-course"].includes(type) || !Array.isArray(data?.curriculum)) return data;
+  return {
+    ...data,
+    curriculum: data.curriculum.map((section) => ({
+      ...section,
+      items: Array.isArray(section.items) ? section.items.map((item) => {
+        if (!["quiz", "exam"].includes(item.type) || !Array.isArray(item.questions)) return item;
+        return {
+          ...item,
+          questions: item.questions.map(({ answer, correctAnswer, ...question }) => question),
+        };
+      }) : [],
+    })),
+  };
+}
+
+async function getAccessibleCourse(typeValue, slug, user) {
+  const type = routeParam(typeValue, "content type");
+  if (!["course", "public-course"].includes(type)) {
+    throw new HttpError(404, "Course not found.", "NOT_FOUND");
+  }
+  const result = await pool.query(
+    `SELECT slug, title, data, access_level
+     FROM content_items WHERE content_type = $1 AND slug = $2 AND ($3 OR published = true)`,
+    [type, slug, user.role === "admin"],
+  );
+  if (!result.rowCount) throw new HttpError(404, "Course not found.", "NOT_FOUND");
+  const course = result.rows[0];
+  if (
+    course.access_level === "premium" &&
+    user.role !== "admin" &&
+    !(await hasActivePaidSubscription(user.id))
+  ) {
+    throw new HttpError(403, "An active paid subscription is required to access this course.", "PREMIUM_SUBSCRIPTION_REQUIRED");
+  }
+  return { ...course, type };
+}
+
+function findCurriculumItem(data, itemId, expectedType) {
+  return (Array.isArray(data?.curriculum) ? data.curriculum : [])
+    .flatMap((section) => Array.isArray(section.items) ? section.items : [])
+    .find((item) => item.id === itemId && item.type === expectedType);
+}
+
+function validateCourseAssessments(data) {
+  for (const section of Array.isArray(data.curriculum) ? data.curriculum : []) {
+    for (const item of Array.isArray(section.items) ? section.items : []) {
+      if (item.type === "exercise") {
+        const maximum = Number(item.maximumMarks);
+        const passing = Number(item.passingMarks);
+        if (
+          typeof item.title !== "string" || !item.title.trim() ||
+          typeof item.instructions !== "string" || !item.instructions.trim() ||
+          !["text", "file", "text_file"].includes(item.submissionType) ||
+          !Number.isFinite(maximum) || maximum <= 0 ||
+          !Number.isFinite(passing) || passing < 0 || passing > maximum ||
+          (item.deadline && !Number.isFinite(Date.parse(item.deadline))) ||
+          !Array.isArray(item.evaluationCriteria) ||
+          !Array.isArray(item.resources)
+        ) {
+          throw new HttpError(400, `Exercise "${item.title || item.id}" is missing valid instructions, submission settings, marks, deadline, criteria, or resources.`, "INVALID_EXERCISE");
+        }
+      }
+      if (item.type === "exam") {
+        const questions = item.questions;
+        const totalMarks = Array.isArray(questions)
+          ? questions.reduce((sum, question) => sum + Number(question.marks), 0)
+          : 0;
+        const validQuestions = Array.isArray(questions) && questions.length > 0 && questions.every((question) => {
+          if (typeof question.question !== "string" || !question.question.trim() ||
+              !Number.isFinite(Number(question.marks)) || Number(question.marks) <= 0) return false;
+          if (question.type === "mcq") {
+            return Array.isArray(question.options) && question.options.length >= 2 &&
+              question.options.every((option) => typeof option === "string" && option.trim()) &&
+              Number.isInteger(question.answer) && question.answer >= 0 && question.answer < question.options.length;
+          }
+          if (question.type === "true_false") return typeof question.answer === "boolean";
+          return question.type === "short_answer" && typeof question.answer === "string";
+        });
+        const start = item.startAt ? Date.parse(item.startAt) : null;
+        const end = item.endAt ? Date.parse(item.endAt) : null;
+        const passing = Number(item.passingMarks);
+        if (
+          typeof item.title !== "string" || !item.title.trim() ||
+          typeof item.instructions !== "string" || !item.instructions.trim() ||
+          !Number.isInteger(Number(item.durationMinutes)) || Number(item.durationMinutes) < 1 ||
+          !validQuestions || !Number.isFinite(passing) || passing < 0 || passing > totalMarks ||
+          (item.startAt && !Number.isFinite(start)) || (item.endAt && !Number.isFinite(end)) ||
+          (start !== null && end !== null && start >= end)
+        ) {
+          throw new HttpError(400, `Exam "${item.title || item.id}" is missing valid instructions, timing, passing marks, schedule, or questions.`, "INVALID_EXAM");
+        }
+      }
+    }
+  }
+}
+
 const allowedOrigins = new Set([
   config.FRONTEND_URL.replace(/\/$/, ""),
   ...(config.NODE_ENV === "development" ? ["http://localhost:3000", "http://127.0.0.1:3000"] : []),
@@ -420,7 +518,7 @@ app.get("/api/content/:type", optionalAuthenticate, asyncHandler(async (req, res
   );
   res.json({
     items: result.rows.map((row) => ({
-      ...row.data,
+      ...publicContentData(row.data, type, req.user?.role === "admin"),
       id: row.id,
       title: row.title,
       accessLevel: row.access_level,
@@ -428,6 +526,380 @@ app.get("/api/content/:type", optionalAuthenticate, asyncHandler(async (req, res
     })),
   });
 }));
+
+app.post("/api/content/:type/:slug/quiz/answer", authenticate, asyncHandler(async (req, res) => {
+  const type = routeParam(req.params.type, "content type");
+  if (!["course", "public-course"].includes(type)) {
+    throw new HttpError(404, "Course not found.", "NOT_FOUND");
+  }
+  const { itemId, questionIndex, answerIndex } = parseBody(quizAnswerSchema, req.body);
+  const result = await pool.query(
+    `SELECT data, access_level FROM content_items
+     WHERE content_type = $1 AND slug = $2 AND published = true`,
+    [type, req.params.slug],
+  );
+  if (!result.rowCount) throw new HttpError(404, "Course not found.", "NOT_FOUND");
+  const course = result.rows[0];
+  if (
+    course.access_level === "premium" &&
+    req.user.role !== "admin" &&
+    !(await hasActivePaidSubscription(req.user.id))
+  ) {
+    throw new HttpError(403, "An active paid subscription is required to access this course.", "PREMIUM_SUBSCRIPTION_REQUIRED");
+  }
+  const quiz = (Array.isArray(course.data.curriculum) ? course.data.curriculum : [])
+    .flatMap((section) => Array.isArray(section.items) ? section.items : [])
+    .find((item) => item.id === itemId && item.type === "quiz");
+  const question = Array.isArray(quiz?.questions) ? quiz.questions[questionIndex] : null;
+  if (!question || !Array.isArray(question.options) || !Number.isInteger(question.answer) ||
+      question.answer < 0 || question.answer >= question.options.length ||
+      answerIndex >= question.options.length) {
+    throw new HttpError(404, "Quiz question not found.", "QUIZ_QUESTION_NOT_FOUND");
+  }
+  res.json({
+    correct: answerIndex === question.answer,
+    correctIndex: question.answer,
+    correctAnswer: question.options[question.answer],
+    explanation: question.explanation || "",
+  });
+}));
+
+app.post("/api/content/:type/:slug/exercises/:itemId/submission-file", authenticate,
+  express.raw({ type: "application/octet-stream", limit: "10mb" }), asyncHandler(async (req, res) => {
+    const course = await getAccessibleCourse(req.params.type, req.params.slug, req.user);
+    const itemId = req.params.itemId;
+    const exercise = findCurriculumItem(course.data, itemId, "exercise");
+    if (!exercise) throw new HttpError(404, "Exercise not found.", "EXERCISE_NOT_FOUND");
+    if (!["file", "text_file"].includes(exercise.submissionType || "text")) {
+      throw new HttpError(400, "This exercise does not accept file submissions.", "FILE_SUBMISSION_NOT_ALLOWED");
+    }
+    if (exercise.deadline && Date.parse(exercise.deadline) < Date.now()) {
+      throw new HttpError(409, "The exercise submission deadline has passed.", "SUBMISSION_DEADLINE_PASSED");
+    }
+    const upload = readUpload(req, 10_000_000);
+    const attachment = await storeMedia({
+      ownerId: req.user.id,
+      buffer: upload.buffer,
+      metadata: upload.metadata,
+    });
+    res.status(201).json({ attachment });
+  }));
+
+app.post("/api/content/:type/:slug/exercises/:itemId/submissions", authenticate, asyncHandler(async (req, res) => {
+  const course = await getAccessibleCourse(req.params.type, req.params.slug, req.user);
+  const exercise = findCurriculumItem(course.data, req.params.itemId, "exercise");
+  if (!exercise) throw new HttpError(404, "Exercise not found.", "EXERCISE_NOT_FOUND");
+  if (exercise.deadline && Date.parse(exercise.deadline) < Date.now()) {
+    throw new HttpError(409, "The exercise submission deadline has passed.", "SUBMISSION_DEADLINE_PASSED");
+  }
+  const submission = parseBody(exerciseSubmissionSchema, req.body);
+  const submissionType = exercise.submissionType || "text";
+  if (submissionType === "text" && submission.attachmentId) {
+    throw new HttpError(400, "This exercise accepts text submissions only.", "FILE_SUBMISSION_NOT_ALLOWED");
+  }
+  if (submissionType === "file" && !submission.attachmentId) {
+    throw new HttpError(400, "Attach a file to submit this exercise.", "FILE_REQUIRED");
+  }
+  if (submissionType === "file" && submission.text) {
+    throw new HttpError(400, "This exercise accepts file submissions only.", "TEXT_SUBMISSION_NOT_ALLOWED");
+  }
+  let attachmentId = null;
+  if (submission.attachmentId) {
+    const asset = await pool.query(
+      `SELECT id FROM media_assets
+       WHERE id = $1 AND owner_id = $2 AND content IS NOT NULL`,
+      [submission.attachmentId, req.user.id],
+    );
+    if (!asset.rowCount) throw new HttpError(400, "The selected attachment is unavailable.", "INVALID_ATTACHMENT");
+    attachmentId = asset.rows[0].id;
+  }
+  const result = await pool.query(
+    `INSERT INTO exercise_submissions(
+       content_type, course_slug, item_id, user_id, submission_text, attachment_id
+     )
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id, item_id AS "itemId", submission_text AS text, attachment_id AS "attachmentId",
+       status, marks_awarded AS "marksAwarded", feedback, submitted_at AS "submittedAt"`,
+    [course.type, course.slug, req.params.itemId, req.user.id, submission.text, attachmentId],
+  );
+  res.status(201).json({ submission: result.rows[0] });
+}));
+
+app.get("/api/content/:type/:slug/exercises/:itemId/submissions", authenticate, asyncHandler(async (req, res) => {
+  const course = await getAccessibleCourse(req.params.type, req.params.slug, req.user);
+  if (!findCurriculumItem(course.data, req.params.itemId, "exercise")) {
+    throw new HttpError(404, "Exercise not found.", "EXERCISE_NOT_FOUND");
+  }
+  const result = await pool.query(
+    `SELECT s.id, s.item_id AS "itemId", s.submission_text AS text,
+            s.status, s.marks_awarded::float8 AS "marksAwarded", s.feedback,
+            s.submitted_at AS "submittedAt", s.graded_at AS "gradedAt",
+            u.full_name AS learner, u.email AS "learnerEmail",
+            CASE WHEN m.id IS NULL THEN NULL ELSE jsonb_build_object(
+              'id', m.id, 'url', m.secure_url, 'fileName', m.file_name, 'mimeType', m.mime_type
+            ) END AS attachment
+     FROM exercise_submissions s
+     JOIN users u ON u.id = s.user_id
+     LEFT JOIN media_assets m ON m.id = s.attachment_id
+     WHERE s.content_type = $1 AND s.course_slug = $2 AND s.item_id = $3
+       AND ($4 OR s.user_id = $5)
+     ORDER BY s.submitted_at DESC LIMIT 200`,
+    [course.type, course.slug, req.params.itemId, req.user.role === "admin", req.user.id],
+  );
+  res.json({ items: result.rows });
+}));
+
+app.patch("/api/admin/content/:type/:slug/exercises/:itemId/submissions/:submissionId/grade",
+  authenticate, requireAdmin, asyncHandler(async (req, res) => {
+    const course = await getAccessibleCourse(req.params.type, req.params.slug, req.user);
+    const exercise = findCurriculumItem(course.data, req.params.itemId, "exercise");
+    if (!exercise) throw new HttpError(404, "Exercise not found.", "EXERCISE_NOT_FOUND");
+    const { marksAwarded, feedback } = parseBody(exerciseGradeSchema, req.body);
+    const maximumMarks = Number(exercise.maximumMarks);
+    if (!Number.isFinite(maximumMarks) || marksAwarded > maximumMarks) {
+      throw new HttpError(400, "Awarded marks cannot exceed the exercise maximum.", "INVALID_GRADE");
+    }
+    const result = await pool.query(
+      `UPDATE exercise_submissions
+       SET status = 'graded', marks_awarded = $1, feedback = $2, grader_id = $3, graded_at = now()
+       WHERE id = $4 AND content_type = $5 AND course_slug = $6 AND item_id = $7
+       RETURNING id, status, marks_awarded::float8 AS "marksAwarded", feedback, graded_at AS "gradedAt"`,
+      [marksAwarded, feedback, req.user.id, req.params.submissionId, course.type, course.slug, req.params.itemId],
+    );
+    if (!result.rowCount) throw new HttpError(404, "Exercise submission not found.", "SUBMISSION_NOT_FOUND");
+    res.json({ submission: result.rows[0] });
+  }));
+
+app.post("/api/content/:type/:slug/exams/:itemId/attempts", authenticate, asyncHandler(async (req, res) => {
+  const course = await getAccessibleCourse(req.params.type, req.params.slug, req.user);
+  const exam = findCurriculumItem(course.data, req.params.itemId, "exam");
+  if (!exam) throw new HttpError(404, "Exam not found.", "EXAM_NOT_FOUND");
+  const now = Date.now();
+  if (exam.startAt && Date.parse(exam.startAt) > now) {
+    throw new HttpError(409, "This exam is not open yet.", "EXAM_NOT_OPEN");
+  }
+  if (exam.endAt && Date.parse(exam.endAt) < now) {
+    throw new HttpError(409, "The exam window has closed.", "EXAM_CLOSED");
+  }
+  const questions = Array.isArray(exam.questions) ? exam.questions : [];
+  if (!questions.length || questions.some((question) => !(Number(question.marks) > 0))) {
+    throw new HttpError(400, "This exam is not configured with valid questions and marks.", "INVALID_EXAM");
+  }
+  const totalMarks = questions.reduce((sum, question) => sum + Number(question.marks), 0);
+  const result = await inTransaction(async (client) => {
+    const resumed = await client.query(
+      `SELECT id, started_at, answers FROM course_exam_attempts
+       WHERE content_type = $1 AND course_slug = $2 AND item_id = $3
+         AND user_id = $4 AND status = 'in_progress'
+       ORDER BY started_at DESC LIMIT 1 FOR UPDATE`,
+      [course.type, course.slug, req.params.itemId, req.user.id],
+    );
+    if (resumed.rowCount) return resumed.rows[0];
+    const created = await client.query(
+      `INSERT INTO course_exam_attempts(
+         content_type, course_slug, item_id, user_id, answers, score, total_marks, status, started_at
+       )
+       VALUES ($1, $2, $3, $4, '[]'::jsonb, 0, $5, 'in_progress', now())
+       ON CONFLICT (content_type, course_slug, item_id, user_id)
+         WHERE status = 'in_progress' DO NOTHING
+       RETURNING id, started_at, answers`,
+      [course.type, course.slug, req.params.itemId, req.user.id, totalMarks],
+    );
+    if (created.rowCount) return created.rows[0];
+    const active = await client.query(
+      `SELECT id, started_at, answers FROM course_exam_attempts
+       WHERE content_type = $1 AND course_slug = $2 AND item_id = $3
+         AND user_id = $4 AND status = 'in_progress'
+       ORDER BY started_at DESC LIMIT 1`,
+      [course.type, course.slug, req.params.itemId, req.user.id],
+    );
+    return active.rows[0];
+  });
+  res.status(201).json({
+    attemptId: result.id,
+    startedAt: result.started_at,
+    answers: result.answers,
+    durationMinutes: Number(exam.durationMinutes) || 0,
+    endAt: exam.endAt || null,
+    title: exam.title,
+    instructions: exam.instructions || "",
+    questions: questions.map(({ answer, correctAnswer, ...question }) => question),
+  });
+}));
+
+app.patch("/api/content/:type/:slug/exams/:itemId/attempts/:attemptId", authenticate, asyncHandler(async (req, res) => {
+  const course = await getAccessibleCourse(req.params.type, req.params.slug, req.user);
+  const exam = findCurriculumItem(course.data, req.params.itemId, "exam");
+  if (!exam) throw new HttpError(404, "Exam not found.", "EXAM_NOT_FOUND");
+  const { answers } = parseBody(examAttemptSchema, { ...req.body, attemptId: req.params.attemptId });
+  const questions = Array.isArray(exam.questions) ? exam.questions : [];
+  if (answers.length !== questions.length || answers.some((answer, index) => {
+    const question = questions[index];
+    if (answer === null) return false;
+    if (question.type === "mcq") return !Number.isInteger(answer) || answer < 0 || answer >= question.options.length;
+    if (question.type === "true_false") return typeof answer !== "boolean";
+    return typeof answer !== "string";
+  })) {
+    throw new HttpError(400, "Provide one valid answer for each exam question.", "INVALID_EXAM_ANSWERS");
+  }
+  const result = await pool.query(
+    `UPDATE course_exam_attempts
+     SET answers = $1::jsonb
+     WHERE id = $2 AND content_type = $3 AND course_slug = $4 AND item_id = $5
+       AND user_id = $6 AND status = 'in_progress'
+       AND started_at + ($7::int * interval '1 minute') >= now()
+       AND ($8::timestamptz IS NULL OR $8::timestamptz >= now())
+     RETURNING id, answers`,
+    [
+      JSON.stringify(answers),
+      req.params.attemptId,
+      course.type,
+      course.slug,
+      req.params.itemId,
+      req.user.id,
+      Number(exam.durationMinutes),
+      exam.endAt || null,
+    ],
+  );
+  if (!result.rowCount) throw new HttpError(409, "This exam attempt is no longer active.", "ATTEMPT_NOT_ACTIVE");
+  res.json({ attemptId: result.rows[0].id, answers: result.rows[0].answers });
+}));
+
+app.get("/api/content/:type/:slug/exams/:itemId/attempts", authenticate, asyncHandler(async (req, res) => {
+  const course = await getAccessibleCourse(req.params.type, req.params.slug, req.user);
+  const exam = findCurriculumItem(course.data, req.params.itemId, "exam");
+  if (!exam) throw new HttpError(404, "Exam not found.", "EXAM_NOT_FOUND");
+  const result = await pool.query(
+    `SELECT a.id, a.user_id AS "userId", u.full_name AS learner,
+            a.answers, a.score::float8 AS score, a.total_marks::float8 AS "totalMarks", a.status, a.passed,
+            a.feedback, a.started_at AS "startedAt", a.submitted_at AS "submittedAt",
+            a.graded_at AS "gradedAt"
+     FROM course_exam_attempts a JOIN users u ON u.id = a.user_id
+     WHERE a.content_type = $1 AND a.course_slug = $2 AND a.item_id = $3
+       AND ($4 OR a.user_id = $5)
+     ORDER BY a.submitted_at DESC LIMIT 100`,
+    [course.type, course.slug, req.params.itemId, req.user.role === "admin", req.user.id],
+  );
+  res.json({
+    items: result.rows.map((attempt) => (
+      attempt.status !== "in_progress" && (req.user.role === "admin" || attempt.userId === req.user.id)
+        ? { ...attempt, questions: exam.questions }
+        : attempt
+    )),
+  });
+}));
+
+app.post("/api/content/:type/:slug/exams/:itemId/submit", authenticate, asyncHandler(async (req, res) => {
+  const course = await getAccessibleCourse(req.params.type, req.params.slug, req.user);
+  const exam = findCurriculumItem(course.data, req.params.itemId, "exam");
+  if (!exam) throw new HttpError(404, "Exam not found.", "EXAM_NOT_FOUND");
+  const { attemptId, answers: submittedAnswers } = parseBody(examAttemptSchema, req.body);
+  let answers = submittedAnswers;
+  const questions = Array.isArray(exam.questions) ? exam.questions : [];
+  if (!questions.length || answers.length !== questions.length || answers.some((answer, index) => {
+    const question = questions[index];
+    if (answer === null) return false;
+    if (question.type === "mcq") return !Number.isInteger(answer) || answer < 0 || answer >= question.options.length;
+    if (question.type === "true_false") return typeof answer !== "boolean";
+    return typeof answer !== "string";
+  })) {
+    throw new HttpError(400, "Provide one valid answer for each exam question.", "INVALID_EXAM_ANSWERS");
+  }
+  const attempt = await pool.query(
+    `SELECT id, started_at, status, answers FROM course_exam_attempts
+     WHERE id = $1 AND content_type = $2 AND course_slug = $3 AND item_id = $4 AND user_id = $5`,
+    [attemptId, course.type, course.slug, req.params.itemId, req.user.id],
+  );
+  if (!attempt.rowCount) throw new HttpError(404, "Exam attempt not found.", "ATTEMPT_NOT_FOUND");
+  if (attempt.rows[0].status !== "in_progress") {
+    throw new HttpError(409, "This exam attempt has already been submitted.", "ATTEMPT_ALREADY_SUBMITTED");
+  }
+  const durationMs = Math.max(0, Number(exam.durationMinutes) || 0) * 60_000;
+  const examDeadline = Math.min(
+    durationMs ? new Date(attempt.rows[0].started_at).getTime() + durationMs : Number.POSITIVE_INFINITY,
+    exam.endAt ? Date.parse(exam.endAt) : Number.POSITIVE_INFINITY,
+  );
+  if (Date.now() > examDeadline) answers = attempt.rows[0].answers;
+  const totalMarks = questions.reduce((sum, question) => sum + Number(question.marks), 0);
+  let score = 0;
+  let needsManualGrading = false;
+  questions.forEach((question, index) => {
+    if (question.type === "short_answer") {
+      needsManualGrading = true;
+      return;
+    }
+    const correct = question.type === "true_false"
+      ? answers[index] === question.answer
+      : answers[index] === Number(question.answer);
+    if (correct) score += Number(question.marks);
+  });
+  const passingMarks = Number.isFinite(Number(exam.passingMarks)) ? Number(exam.passingMarks) : totalMarks * 0.6;
+  const status = needsManualGrading ? "submitted" : "graded";
+  const result = await pool.query(
+    `UPDATE course_exam_attempts
+     SET answers = $1::jsonb, score = $2, status = $3,
+         passed = $4,
+         submitted_at = now()
+     WHERE id = $5 AND status = 'in_progress'
+     RETURNING id, answers, score::float8 AS score, total_marks::float8 AS "totalMarks", status, passed,
+       submitted_at AS "submittedAt"`,
+    [JSON.stringify(answers), score, status, status === "graded" ? score >= passingMarks : null, attemptId],
+  );
+  if (!result.rowCount) throw new HttpError(409, "This exam attempt has already been submitted.", "ATTEMPT_ALREADY_SUBMITTED");
+  res.json({
+    attempt: {
+      ...result.rows[0],
+      questions: questions.map((question) => ({ ...question })),
+      pendingManualGrading: needsManualGrading,
+    },
+  });
+}));
+
+app.patch("/api/admin/content/:type/:slug/exams/:itemId/attempts/:attemptId/grade",
+  authenticate, requireAdmin, asyncHandler(async (req, res) => {
+    const course = await getAccessibleCourse(req.params.type, req.params.slug, req.user);
+    const exam = findCurriculumItem(course.data, req.params.itemId, "exam");
+    if (!exam) throw new HttpError(404, "Exam not found.", "EXAM_NOT_FOUND");
+    const { questionMarks, feedback } = parseBody(examGradeSchema, req.body);
+    const questions = Array.isArray(exam.questions) ? exam.questions : [];
+    if (questionMarks.length !== questions.length || questionMarks.some((marks, index) => marks > Number(questions[index].marks))) {
+      throw new HttpError(400, "Each question grade must be within its configured mark limit.", "INVALID_GRADE");
+    }
+    const result = await inTransaction(async (client) => {
+      const attempt = await client.query(
+        `SELECT answers, status FROM course_exam_attempts
+       WHERE id = $1 AND content_type = $2 AND course_slug = $3 AND item_id = $4
+       FOR UPDATE`,
+        [req.params.attemptId, course.type, course.slug, req.params.itemId],
+      );
+      if (!attempt.rowCount) throw new HttpError(404, "Exam attempt not found.", "ATTEMPT_NOT_FOUND");
+      if (attempt.rows[0].status !== "submitted") {
+        throw new HttpError(409, "Only submitted exam attempts can be graded.", "ATTEMPT_NOT_READY_FOR_GRADING");
+      }
+      const answers = attempt.rows[0].answers;
+      const actualMarks = questions.map((question, index) => {
+        if (question.type === "short_answer") return questionMarks[index];
+        const correct = question.type === "true_false"
+          ? answers[index] === question.answer
+          : answers[index] === Number(question.answer);
+        return correct ? Number(question.marks) : 0;
+      });
+      const score = actualMarks.reduce((sum, marks) => sum + marks, 0);
+      const totalMarks = questions.reduce((sum, question) => sum + Number(question.marks), 0);
+      const passingMarks = Number.isFinite(Number(exam.passingMarks)) ? Number(exam.passingMarks) : totalMarks * 0.6;
+      const graded = await client.query(
+        `UPDATE course_exam_attempts SET score = $1, status = 'graded', passed = $2,
+         feedback = $3, grader_id = $4, graded_at = now()
+       WHERE id = $5 AND status = 'submitted'
+       RETURNING id, score::float8 AS score, total_marks::float8 AS "totalMarks", status, passed,
+         feedback, graded_at AS "gradedAt"`,
+        [score, score >= passingMarks, feedback, req.user.id, req.params.attemptId],
+      );
+      if (!graded.rowCount) throw new HttpError(409, "This exam attempt has already been graded.", "ATTEMPT_ALREADY_GRADED");
+      return graded.rows[0];
+    });
+    res.json({ attempt: result });
+  }));
 
 app.get("/api/content/:type/:slug", optionalAuthenticate, asyncHandler(async (req, res) => {
   const type = routeParam(req.params.type, "content type");
@@ -448,7 +920,7 @@ app.get("/api/content/:type/:slug", optionalAuthenticate, asyncHandler(async (re
   }
   res.json({
     item: {
-      ...row.data,
+      ...publicContentData(row.data, type, req.user?.role === "admin"),
       id: row.id,
       title: row.title,
       accessLevel: row.access_level,
@@ -509,7 +981,12 @@ app.get("/api/me/enrollments", authenticate, asyncHandler(async (req, res) => {
      ORDER BY e.enrolled_at DESC`,
     [req.user.id, canReadPremium],
   );
-  res.json({ items: result.rows });
+  res.json({
+    items: result.rows.map((row) => ({
+      ...row,
+      data: row.data ? publicContentData(row.data, row.content_type, req.user.role === "admin") : row.data,
+    })),
+  });
 }));
 
 app.post("/api/me/enrollments", authenticate, asyncHandler(async (req, res) => {
@@ -540,7 +1017,10 @@ app.post("/api/me/enrollments", authenticate, asyncHandler(async (req, res) => {
 }));
 
 const communityPostSelect = `
-  SELECT p.id, p.kind, p.title, p.course, p.channel_slug, p.body, p.created_at,
+  SELECT p.id, p.kind, p.title, p.course, p.course_slug AS "courseSlug",
+         p.section_number AS "sectionNumber", p.section_title AS "sectionTitle",
+         p.lesson_id AS "lessonId", p.lesson_title AS "lessonTitle",
+         p.channel_slug, p.body, p.created_at,
          u.full_name AS author,
          (SELECT count(*)::int FROM community_reactions r
           WHERE r.post_id = p.id AND r.reaction = CASE WHEN p.kind = 'question' THEN 'vote' ELSE 'like' END) AS reactions,
@@ -550,7 +1030,8 @@ const communityPostSelect = `
                    AND r.reaction = CASE WHEN p.kind = 'question' THEN 'vote' ELSE 'like' END) AS reacted,
          COALESCE((
            SELECT jsonb_agg(jsonb_build_object(
-             'id', c.id, 'text', c.body, 'author', commenter.full_name, 'created_at', c.created_at
+             'id', c.id, 'text', c.body, 'author', commenter.full_name,
+             'isAdmin', commenter.role = 'admin', 'created_at', c.created_at
            ) ORDER BY c.created_at ASC)
            FROM community_comments c JOIN users commenter ON commenter.id = c.author_id
            WHERE c.post_id = p.id
@@ -576,16 +1057,48 @@ app.get("/api/community/posts", authenticate, asyncHandler(async (req, res) => {
 
 app.post("/api/community/posts", authenticate, asyncHandler(async (req, res) => {
   const post = parseBody(communityPostSchema, req.body);
+  let course = null;
+  if (post.kind === "question" && !post.courseSlug &&
+      (post.sectionNumber || post.sectionTitle || post.lessonId || post.lessonTitle)) {
+    throw new HttpError(400, "A course must be selected for section or lesson questions.", "COURSE_REQUIRED");
+  }
+  if (post.kind === "question" && post.courseSlug) {
+    const courseResult = await pool.query(
+      "SELECT title, data FROM content_items WHERE content_type = 'course' AND slug = $1 AND published = true",
+      [post.courseSlug],
+    );
+    if (!courseResult.rowCount) throw new HttpError(404, "Related course not found.", "COURSE_NOT_FOUND");
+    course = courseResult.rows[0];
+    if (post.sectionNumber) {
+      const section = course.data.curriculum?.[post.sectionNumber - 1];
+      if (!section || (post.sectionTitle && section.title !== post.sectionTitle)) {
+        throw new HttpError(400, "The selected course section is invalid.", "INVALID_COURSE_SECTION");
+      }
+      if (post.lessonId && !section.items?.some((item) => item.id === post.lessonId)) {
+        throw new HttpError(400, "The selected course lesson is invalid.", "INVALID_COURSE_LESSON");
+      }
+    } else if (post.lessonId) {
+      throw new HttpError(400, "Select a course section for the lesson.", "INVALID_COURSE_LESSON");
+    }
+  }
   const result = await pool.query(
-    `INSERT INTO community_posts(author_id, kind, title, course, channel_slug, body)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+    `INSERT INTO community_posts(
+       author_id, kind, title, course, channel_slug, body,
+       course_slug, section_number, section_title, lesson_id, lesson_title
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
     [
       req.user.id,
       post.kind,
       post.kind === "question" ? post.title : null,
-      post.kind === "question" ? post.course : null,
+      post.kind === "question" ? (course?.title || post.course) : null,
       post.kind === "message" ? post.channel : null,
       post.body,
+      post.kind === "question" ? post.courseSlug || null : null,
+      post.kind === "question" ? post.sectionNumber || null : null,
+      post.kind === "question" ? post.sectionTitle || null : null,
+      post.kind === "question" ? post.lessonId || null : null,
+      post.kind === "question" ? post.lessonTitle || null : null,
     ],
   );
   const created = await pool.query(
@@ -632,7 +1145,7 @@ app.post("/api/community/posts/:id/comments", authenticate, asyncHandler(async (
     [id, req.user.id, body],
   );
   const comment = await pool.query(
-    `SELECT c.id, c.body AS text, c.created_at, u.full_name AS author
+    `SELECT c.id, c.body AS text, c.created_at, u.full_name AS author, (u.role = 'admin') AS "isAdmin"
      FROM community_comments c JOIN users u ON u.id = c.author_id WHERE c.id = $1`,
     [result.rows[0].id],
   );
@@ -850,9 +1363,9 @@ app.post("/api/admin/content/:type/:slug/media/complete", authenticate, requireA
     const data = lockedCourse.rows[0].data;
     const materials = Array.isArray(data.materials) ? data.materials : [];
     if (itemId && !data.curriculum?.some((section) =>
-      section.items?.some((item) => item.id === itemId && item.type === "lesson")
+      section.items?.some((item) => item.id === itemId && ["lesson", "exercise"].includes(item.type))
     )) {
-      throw new HttpError(400, "Choose a lesson in this course for the uploaded material.", "INVALID_LESSON");
+      throw new HttpError(400, "Choose a video lesson or exercise for the uploaded material.", "INVALID_LEARNING_ITEM");
     }
     if (setCourseImage && metadata.resourceType !== "image") {
       throw new HttpError(400, "Only an image can be used as the course card image.", "INVALID_MEDIA");
@@ -1059,6 +1572,7 @@ app.get("/api/admin/content/:type", authenticate, requireAdmin, asyncHandler(asy
 app.post("/api/admin/content/:type", authenticate, requireAdmin, asyncHandler(async (req, res) => {
   const type = routeParam(req.params.type, "content type");
   const body = parseBody(contentSchema, req.body);
+  if (["course", "public-course"].includes(type)) validateCourseAssessments(body.data);
   const result = await pool.query(
     `INSERT INTO content_items(content_type, slug, title, data, published, access_level)
      VALUES ($1, $2, $3, $4::jsonb, $5, $6)
@@ -1071,6 +1585,7 @@ app.post("/api/admin/content/:type", authenticate, requireAdmin, asyncHandler(as
 app.put("/api/admin/content/:type/:slug", authenticate, requireAdmin, asyncHandler(async (req, res) => {
   const type = routeParam(req.params.type, "content type");
   const body = parseBody(contentSchema, { ...req.body, slug: req.params.slug });
+  if (["course", "public-course"].includes(type)) validateCourseAssessments(body.data);
   const result = await pool.query(
     `UPDATE content_items SET title = $1, data = $2::jsonb, published = $3,
        access_level = COALESCE($4, access_level), updated_at = now()
@@ -1217,6 +1732,43 @@ app.get("/api/admin/community/posts", authenticate, requireAdmin, asyncHandler(a
     `SELECT p.id, p.kind, p.title, p.course, p.channel_slug, p.body, p.created_at,
             u.full_name AS author, u.email AS author_email
      FROM community_posts p JOIN users u ON u.id = p.author_id
+     ORDER BY p.created_at DESC LIMIT $1`,
+    [limit],
+  );
+  res.json({ items: result.rows });
+}));
+
+app.get("/api/admin/qa-hub/notifications", authenticate, requireAdmin, asyncHandler(async (_req, res) => {
+  const result = await pool.query(
+    `SELECT p.id, p.title, p.course, p.created_at, u.full_name AS author
+     FROM community_posts p JOIN users u ON u.id = p.author_id
+     WHERE p.kind = 'question'
+       AND NOT EXISTS (
+         SELECT 1 FROM community_comments c JOIN users responder ON responder.id = c.author_id
+         WHERE c.post_id = p.id AND responder.role = 'admin'
+       )
+     ORDER BY p.created_at DESC LIMIT 20`,
+  );
+  res.json({ items: result.rows });
+}));
+
+app.get("/api/admin/qa-hub/questions", authenticate, requireAdmin, asyncHandler(async (req, res) => {
+  const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 1), 200);
+  const result = await pool.query(
+    `SELECT p.id, p.title, p.course, p.course_slug AS "courseSlug",
+            p.section_number AS "sectionNumber", p.section_title AS "sectionTitle",
+            p.lesson_id AS "lessonId", p.lesson_title AS "lessonTitle",
+            p.body, p.created_at, u.full_name AS author, u.email AS "authorEmail",
+            COALESCE((
+              SELECT jsonb_agg(jsonb_build_object(
+                'id', c.id, 'text', c.body, 'author', responder.full_name,
+                'isAdmin', responder.role = 'admin', 'created_at', c.created_at
+              ) ORDER BY c.created_at ASC)
+              FROM community_comments c JOIN users responder ON responder.id = c.author_id
+              WHERE c.post_id = p.id
+            ), '[]'::jsonb) AS comments
+     FROM community_posts p JOIN users u ON u.id = p.author_id
+     WHERE p.kind = 'question'
      ORDER BY p.created_at DESC LIMIT $1`,
     [limit],
   );
