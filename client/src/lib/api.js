@@ -46,7 +46,7 @@ export async function uploadProfileImage(file) {
   }
   const { cloudName, apiKey, folder } = await apiRequest("/api/uploads/profile/upload-config");
   const timestamp = Math.floor(Date.now() / 1000);
-  const publicId = `${folder}/${crypto.randomUUID()}`;
+  const publicId = crypto.randomUUID();
   const paramsToSign = { folder, public_id: publicId, timestamp };
   const { signature } = await apiRequest("/api/uploads/profile/signature", {
     method: "POST",
@@ -81,6 +81,10 @@ export async function uploadProfileImage(file) {
     method: "POST",
     body: JSON.stringify({ assetId: asset.id }),
   });
+}
+
+export async function removeProfileImage() {
+  return apiRequest("/api/auth/avatar", { method: "DELETE" });
 }
 
 export function reportApiError(error) {

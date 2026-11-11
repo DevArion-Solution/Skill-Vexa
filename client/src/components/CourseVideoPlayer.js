@@ -10,7 +10,7 @@ function formatTime(seconds) {
   return `${minutes}:${remainder}`;
 }
 
-export default function CourseVideoPlayer({ src, poster, disableDownload = false, className = "" }) {
+export default function CourseVideoPlayer({ src, poster, disableDownload = false, onEnded, className = "" }) {
   const wrapperRef = useRef(null);
   const videoRef = useRef(null);
   const [playing, setPlaying] = useState(false);
@@ -79,7 +79,10 @@ export default function CourseVideoPlayer({ src, poster, disableDownload = false
         onPause={() => setPlaying(false)}
         onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
         onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
-        onEnded={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          onEnded?.();
+        }}
         onError={() => setPlaybackError("The video could not be loaded. Please try again later.")}
         onContextMenu={disableDownload ? (event) => event.preventDefault() : undefined}
         className="min-h-0 w-full flex-1 object-contain"

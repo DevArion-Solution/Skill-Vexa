@@ -31,6 +31,7 @@ export default function CourseCard({ course, float = false }) {
           sizes="(max-width: 768px) 100vw, 409px"
           className="object-contain transition-transform duration-500"
         />
+        {course.isNew === true ? <span className="absolute left-3 top-3 z-10 rounded-[5px] bg-[#2563EB] px-2 py-1.5 text-xs font-semibold uppercase leading-4 text-white">NEW</span> : null}
       </div>
 
       <div className="flex flex-col flex-1 pt-5 gap-4">

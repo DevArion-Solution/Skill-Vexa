@@ -27,11 +27,13 @@ function itemIcon(item) {
   return <FiFileText className="h-4 w-4" />;
 }
 
-function VideoStage({ course, item }) {
-  const video = course.materials?.find((material) =>
-    (material.mimeType?.startsWith("video/") || material.resourceType === "video") &&
-    (!material.itemId || material.itemId === item.id),
+function VideoStage({ course, item, onComplete }) {
+  const videos = (course.materials || []).filter((material) =>
+    material.mimeType?.startsWith("video/") || material.resourceType === "video",
   );
+  const video = videos.find((material) => material.itemId === item.id) ||
+    videos.find((material) => !material.itemId && material.sectionId === item.sectionId) ||
+    videos.find((material) => !material.itemId && !material.sectionId);
   const src = video?.url || item.videoUrl;
   return (
     <>
@@ -42,6 +44,7 @@ function VideoStage({ course, item }) {
             src={src}
             poster={course.image || course.heroImage || undefined}
             disableDownload={video?.downloadDisabled === true}
+            onEnded={onComplete}
             className="h-full w-full"
           />
         ) : (
@@ -57,7 +60,7 @@ function VideoStage({ course, item }) {
   );
 }
 
-function ReadingStage({ item }) {
+function ReadingStage({ item, onComplete, completed }) {
   return (
     <article className="min-h-[360px] bg-white p-6 sm:p-10">
       <h2 className="text-xl font-semibold text-[#0F172A]">{item.title}</h2>
@@ -65,15 +68,28 @@ function ReadingStage({ item }) {
       <div className="mt-6 whitespace-pre-wrap text-[15px] leading-7 text-[#3D4653]">
         {item.content || <span className="text-[#748190]">Reading notes have not been added yet.</span>}
       </div>
+      <button type="button" disabled={completed} onClick={onComplete} className="mt-6 h-10 rounded-[5px] bg-[#2563EB] px-5 text-sm font-semibold text-white disabled:opacity-50">
+        {completed ? "Completed" : "Mark reading complete"}
+      </button>
     </article>
   );
 }
 
-function QuizStage({ courseId, item }) {
+function QuizStage({ courseId, item, onComplete }) {
   const [pickedAnswers, setPickedAnswers] = useState({});
   const [feedback, setFeedback] = useState({});
   const [checking, setChecking] = useState({});
+  const [submitted, setSubmitted] = useState(null);
+  const [submitError, setSubmitError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const questions = Array.isArray(item.questions) ? item.questions : [];
+  useEffect(() => {
+    let active = true;
+    apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(item.id)}/attempts`)
+      .then(({ items: attempts }) => { if (active && attempts[0]) setSubmitted(attempts[0]); })
+      .catch((error) => { if (active) setSubmitError(error.message); });
+    return () => { active = false; };
+  }, [courseId, item.id]);
   async function checkAnswer(questionIndex) {
     const answerIndex = pickedAnswers[questionIndex];
     if (!Number.isInteger(answerIndex)) return;
@@ -89,6 +105,22 @@ function QuizStage({ courseId, item }) {
       setFeedback((state) => ({ ...state, [questionIndex]: { error: error.message } }));
     } finally {
       setChecking((state) => ({ ...state, [questionIndex]: false }));
+    }
+  }
+  async function submitQuiz() {
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const { attempt } = await apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/quizzes/${encodeURIComponent(item.id)}/submit`, {
+        method: "POST",
+        body: JSON.stringify({ answers: questions.map((_, index) => pickedAnswers[index]) }),
+      });
+      setSubmitted(attempt);
+      onComplete(item.id);
+    } catch (error) {
+      setSubmitError(error.message);
+    } finally {
+      setSubmitting(false);
     }
   }
   return (
@@ -138,11 +170,20 @@ function QuizStage({ courseId, item }) {
           </section>
         );
       }) : <p className="text-sm text-[#748190]">No quiz questions have been added yet.</p>}
+      {questions.length ? (
+        <div className="border-t border-[#E5E7EB] pt-5">
+          {submitted ? <p className={`mb-3 text-sm font-semibold ${submitted.passed ? "text-green-700" : "text-red-700"}`}>Score: {submitted.score}/{submitted.totalQuestions} · {submitted.passed ? "Passed" : "Not passed"}</p> : null}
+          {submitError ? <p role="alert" className="mb-3 text-sm text-red-700">{submitError}</p> : null}
+          <button type="button" disabled={submitting || Object.keys(pickedAnswers).length !== questions.length} onClick={submitQuiz} className="h-10 rounded-[5px] bg-[#2563EB] px-5 text-sm font-semibold text-white disabled:opacity-50">
+            {submitting ? "Submitting…" : submitted ? "Submit another attempt" : "Submit quiz"}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function ExerciseStage({ courseId, course, item }) {
+function ExerciseStage({ courseId, course, item, onProgressRefresh }) {
   const [text, setText] = useState("");
   const [file, setFile] = useState(null);
   const [submission, setSubmission] = useState(null);
@@ -196,6 +237,7 @@ function ExerciseStage({ courseId, course, item }) {
       setSubmission({ ...created, attachment: attachmentId ? { url: `/api/media/${attachmentId}`, fileName: file.name } : null });
       setText("");
       setFile(null);
+      await onProgressRefresh();
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -223,7 +265,7 @@ function ExerciseStage({ courseId, course, item }) {
           <p className="font-semibold">Latest submission · {submission.status}</p>
           {submission.text ? <p className="mt-2 whitespace-pre-wrap text-sm">{submission.text}</p> : null}
           {submission.attachment ? <a href={submission.attachment.url} className="mt-2 inline-block text-sm text-[#2563EB] underline">{submission.attachment.fileName}</a> : null}
-          {submission.status === "graded" ? <p className="mt-2 text-sm">Grade: {submission.marksAwarded}/{item.maximumMarks}{submission.feedback ? ` · ${submission.feedback}` : ""}</p> : <p className="mt-2 text-sm text-[#748190]">Your work is waiting for instructor review.</p>}
+          {submission.status === "graded" ? <p className="mt-2 text-sm">Grade: {submission.marksAwarded}/{item.maximumMarks} · {Number(submission.marksAwarded) >= Number(item.passingMarks ?? 0) ? "Passed" : "Not passed"}{submission.feedback ? ` · ${submission.feedback}` : ""}</p> : <p className="mt-2 text-sm text-[#748190]">Your work is waiting for instructor review.</p>}
         </div>
       ) : null}
       {deadlinePassed ? <p className="mt-4 text-sm font-semibold text-red-700">The deadline has passed; new submissions are closed.</p> : (
@@ -238,7 +280,7 @@ function ExerciseStage({ courseId, course, item }) {
   );
 }
 
-function ExamStage({ courseId, item }) {
+function ExamStage({ courseId, item, onComplete }) {
   const [attempt, setAttempt] = useState(null);
   const [answers, setAnswers] = useState([]);
   const [result, setResult] = useState(null);
@@ -317,13 +359,14 @@ function ExamStage({ courseId, item }) {
         body: JSON.stringify({ attemptId: attempt.attemptId, answers }),
       });
       setResult(submitted);
+      onComplete(item.id);
       setAttempt(null);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
       setBusy(false);
     }
-  }, [answers, attempt, busy, courseId, item.id]);
+  }, [answers, attempt, busy, courseId, item.id, onComplete]);
 
   useEffect(() => {
     if (!attempt || busy || secondsLeft > 0) return undefined;
@@ -467,25 +510,83 @@ export default function CoursePlayer({ courseId }) {
     [courseId, foundCourse],
   );
   const sections = useMemo(() => foundCourse?.curriculum || [], [foundCourse]);
-  const items = useMemo(() => sections.flatMap((section) => section.items), [sections]);
+  const items = useMemo(() => sections.flatMap((section, sectionIndex) =>
+    (section.items || []).map((item) => ({
+      ...item,
+      sectionId: section.id || `section-${sectionIndex + 1}`,
+    })),
+  ), [sections]);
   const lessons = items.filter((item) => ["lesson", "reading", "quiz"].includes(item.type));
   const [currentId, setCurrentId] = useState(null);
   const activeId = items.some((item) => item.id === currentId) ? currentId : items[0]?.id || null;
-  const [progress, setProgress] = useStoredValue(`skillvexa-admin-course-${courseId}`, { completed: [], notes: [] });
-  const completed = progress.completed || [];
-  const notes = progress.notes || [];
+  const [localProgress, setLocalProgress] = useStoredValue(`skillvexa-admin-course-${courseId}`, { notes: [] });
+  const [completed, setCompleted] = useState([]);
+  const [certificate, setCertificate] = useState(null);
+  const [progressError, setProgressError] = useState("");
+  const notes = localProgress.notes || [];
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelTab, setPanelTab] = useState("Curriculum");
   const [bottomTab, setBottomTab] = useState("Resources");
   const [noteDraft, setNoteDraft] = useState(null);
   const currentIndex = items.findIndex((item) => item.id === activeId);
   const current = items[currentIndex];
+  const currentSectionIndex = sections.findIndex((section) =>
+    Array.isArray(section.items) && section.items.some((item) => item.id === current?.id),
+  );
+  const currentSection = sections[currentSectionIndex];
+  const currentSectionId = currentSection
+    ? currentSection.id || `section-${currentSectionIndex + 1}`
+    : "";
   const practiceNumber = items.filter((item, index) => item.type === "practice" && index <= currentIndex).length;
   const lessonsDone = lessons.filter((item) => completed.includes(item.id)).length;
   const materials = Array.isArray(course.materials) ? course.materials : [];
-  const currentMaterials = materials.filter((material) => !material.itemId || material.itemId === current?.id);
+  const sectionIds = new Set(sections.map((section, index) => section.id || `section-${index + 1}`));
+  const currentMaterials = materials.filter((material) =>
+    (material.itemId && material.itemId === current?.id) ||
+    (!material.itemId && material.sectionId === currentSectionId) ||
+    (!material.itemId && material.sectionId && !sectionIds.has(material.sectionId)) ||
+    (!material.itemId && !material.sectionId),
+  );
   const [relatedQuestions, setRelatedQuestions] = useState([]);
   const [relatedQuestionError, setRelatedQuestionError] = useState("");
+  const refreshProgress = useCallback(async () => {
+    try {
+      const result = await apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/progress`);
+      setCompleted(result.completedItems);
+      setCertificate(result.certificate);
+      setProgressError("");
+    } catch (error) {
+      setProgressError(error.message);
+    }
+  }, [courseId, setCompleted, setCertificate, setProgressError]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/progress`)
+      .then((result) => {
+        if (active) {
+          setCompleted(result.completedItems);
+          setCertificate(result.certificate);
+          setProgressError("");
+        }
+      })
+      .catch((error) => { if (active) setProgressError(error.message); });
+    return () => { active = false; };
+  }, [courseId, setCompleted, setCertificate, setProgressError]);
+
+  const markCompleted = useCallback(async (itemId, resourceId) => {
+    try {
+      const result = await apiRequest(`/api/content/course/${encodeURIComponent(courseId)}/progress`, {
+        method: "POST",
+        body: JSON.stringify(resourceId ? { resourceId } : { itemId }),
+      });
+      setCompleted((current) => [...new Set([...current, resourceId ? `resource:${resourceId}` : itemId])]);
+      setCertificate(result.certificate || null);
+      setProgressError("");
+    } catch (error) {
+      setProgressError(error.message);
+    }
+  }, [courseId, setCompleted, setCertificate, setProgressError]);
   useEffect(() => {
     let active = true;
     if (!courseId) return;
@@ -513,30 +614,29 @@ export default function CoursePlayer({ courseId }) {
     return <div role="status" className="grid min-h-screen place-items-center px-6 text-center text-sm text-[#748190]">Loading course content...</div>;
   }
 
-  const goNext = () => {
-    if (!completed.includes(current.id)) setProgress({ ...progress, completed: [...completed, current.id] });
-    if (currentIndex < items.length - 1) setCurrentId(items[currentIndex + 1].id);
-  };
+  const goNext = () => { if (currentIndex < items.length - 1) setCurrentId(items[currentIndex + 1].id); };
 
   return (
     <div className="min-h-screen bg-[#FAFAFB] pt-16">
       <FocusTopBar backHref="/admin/courses" title={course.title} progress={<><b className="text-white">{lessonsDone}</b>/{lessons.length} <span className="text-[#60A5FA]">lectures</span></>} />
+      {progressError ? <p role="alert" className="border-b border-red-200 bg-red-50 px-5 py-2 text-sm text-red-700">{progressError}</p> : null}
+      {certificate ? <p className="border-b border-green-200 bg-green-50 px-5 py-2 text-sm font-semibold text-green-800">Course completed. Your certificate is available in your profile.</p> : null}
       <div className="flex flex-col lg:flex-row">
         <main className="min-w-0 flex-1">
           {current.type === "lesson" ? (
-            <VideoStage key={current.id} course={course} item={current} />
+            <VideoStage key={current.id} course={course} item={current} onComplete={() => markCompleted(current.id)} />
           ) : current.type === "reading" ? (
-            <ReadingStage key={current.id} item={current} />
+            <ReadingStage key={current.id} item={current} completed={completed.includes(current.id)} onComplete={() => markCompleted(current.id)} />
           ) : current.type === "quiz" ? (
-            <QuizStage key={current.id} courseId={courseId} item={current} />
+            <QuizStage key={current.id} courseId={courseId} item={current} onComplete={refreshProgress} />
           ) : current.type === "exercise" ? (
-            <ExerciseStage key={current.id} courseId={courseId} course={course} item={current} />
+              <ExerciseStage key={current.id} courseId={courseId} course={course} item={current} onProgressRefresh={refreshProgress} />
           ) : current.type === "exam" ? (
-            <ExamStage key={current.id} courseId={courseId} item={current} />
+              <ExamStage key={current.id} courseId={courseId} item={current} onComplete={refreshProgress} />
           ) : current.type === "practice" ? (
             <PracticeStage item={current} courseId={courseId} number={practiceNumber} />
           ) : (
-            <ExamStage key={current.id} courseId={courseId} item={current} />
+            <ExamStage key={current.id} courseId={courseId} item={current} onComplete={refreshProgress} />
           )}
 
           <div className="px-4 py-5 sm:px-6">
@@ -565,10 +665,13 @@ export default function CoursePlayer({ courseId }) {
                             <span className="text-xs text-[#748190]">Download disabled</span>
                           </span>
                         ) : (
-                          <a href={material.url} download={material.fileName} className="inline-flex items-center gap-2.5 text-[15px] text-[#0F172A] hover:text-[#2563EB]">
-                            <FiFileText className="h-5 w-5 text-[#DC2626]" /> {material.fileName}
-                            <FiDownload className="h-4 w-4" />
-                          </a>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <a href={material.url} download={material.fileName} className="inline-flex items-center gap-2.5 text-[15px] text-[#0F172A] hover:text-[#2563EB]">
+                              <FiFileText className="h-5 w-5 text-[#DC2626]" /> {material.fileName}
+                              <FiDownload className="h-4 w-4" />
+                            </a>
+                            {material.id ? <button type="button" disabled={completed.includes(`resource:${material.id}`)} onClick={() => markCompleted("", material.id)} className="text-xs font-semibold text-[#2563EB] disabled:text-green-700">{completed.includes(`resource:${material.id}`) ? "Reviewed" : "Mark reviewed"}</button> : null}
+                          </div>
                         )}
                       </li>
                     ))}
@@ -589,7 +692,7 @@ export default function CoursePlayer({ courseId }) {
                           type="button"
                           disabled={!noteDraft.trim()}
                           onClick={() => {
-                            setProgress({ ...progress, notes: [{ id: Date.now(), itemTitle: current.title, text: noteDraft.trim() }, ...notes] });
+                            setLocalProgress({ ...localProgress, notes: [{ id: Date.now(), itemTitle: current.title, text: noteDraft.trim() }, ...notes] });
                             setNoteDraft(null);
                           }}
                           className="h-9 rounded-[5px] bg-[#2563EB] px-4 text-[13px] font-semibold text-white disabled:opacity-50"
@@ -604,7 +707,7 @@ export default function CoursePlayer({ courseId }) {
                       <div key={note.id} className="rounded-[10px] bg-white p-4 shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
                         <p className="text-[12px] font-semibold text-[#748190]">{note.itemTitle}</p>
                         <p className="mt-1 whitespace-pre-wrap text-[14px] text-[#0F172A]">{note.text}</p>
-                        <button type="button" onClick={() => setProgress({ ...progress, notes: notes.filter((item) => item.id !== note.id) })} className="mt-2 text-[12px] font-semibold text-[#B91C1C]">Delete</button>
+                        <button type="button" onClick={() => setLocalProgress({ ...localProgress, notes: notes.filter((item) => item.id !== note.id) })} className="mt-2 text-[12px] font-semibold text-[#B91C1C]">Delete</button>
                       </div>
                     ))
                   ) : noteDraft === null ? (

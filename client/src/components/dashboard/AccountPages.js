@@ -10,6 +10,8 @@ import { CoinBadge, DarkHero, Modal, XpBadge, containerClass } from "@/component
 import PricingExperience from "@/components/PricingExperience";
 import { useStoredValue } from "@/lib/useStoredValue";
 import useCurrentUser from "@/lib/useCurrentUser";
+import ProfileAvatarControl from "@/components/dashboard/ProfileAvatarControl";
+import { apiRequest } from "@/lib/api";
 import { useApiConfig } from "@/lib/useApiContent";
 import { siteContactEmails } from "@/lib/siteContact";
 import { useSiteConfig } from "@/providers/SiteConfigProvider";
@@ -60,12 +62,15 @@ export function ProfilePage() {
       ) : null}
 
       <div className="flex flex-wrap items-center gap-6 rounded-[15px] bg-white p-6 shadow-[0_6px_20px_rgba(15,23,42,0.08)] sm:p-8">
-        <div className="relative">
-          <span className="grid h-[110px] w-[110px] place-items-center rounded-full bg-[linear-gradient(135deg,#2563EB_0%,#0F172A_100%)] text-[36px] font-semibold text-white">{user.initials}</span>
-          <Link href="/admin/settings" aria-label="Edit profile" className="absolute bottom-1 right-1 grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-[#2563EB] text-white"><FiEdit2 className="h-3.5 w-3.5" /></Link>
-        </div>
+        <ProfileAvatarControl user={user} />
         <div className="min-w-0 flex-1">
-          <p className="text-[22px] font-semibold text-[#0F172A]">{user.name}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-[22px] font-semibold text-[#0F172A]">{user.name}</p>
+            <Link href="/admin/settings" aria-label="Edit profile" className="inline-flex items-center gap-1 text-sm font-semibold text-[#2563EB] hover:underline">
+              <FiEdit2 className="h-3.5 w-3.5" />
+              Edit profile
+            </Link>
+          </div>
           <p className="mt-1 flex items-center gap-2 text-[14px] text-[#545C69]">
             <button type="button" onClick={() => setFollowers("Followers")} className="hover:text-[#2563EB]"><b>0</b> Followers</button>
             <span>•</span>
@@ -121,6 +126,20 @@ export function ProfilePage() {
 export function CertificatesPage() {
   const [tab, setTab] = useState("Course Certificates");
   const isCourse = tab === "Course Certificates";
+  const [certificates, setCertificates] = useState([]);
+  const [loadingCertificates, setLoadingCertificates] = useState(false);
+  const [certificateError, setCertificateError] = useState("");
+
+  useEffect(() => {
+    if (!isCourse) return undefined;
+    let active = true;
+    apiRequest("/api/me/certificates")
+      .then(({ items }) => { if (active) setCertificates(items); })
+      .catch((error) => { if (active) setCertificateError(error.message); })
+      .finally(() => { if (active) setLoadingCertificates(false); });
+    return () => { active = false; };
+  }, [isCourse]);
+
   return (
     <div>
       <DarkHero title={isCourse ? "Course Certificate" : "Career Track Certificate"}>
@@ -134,13 +153,34 @@ export function CertificatesPage() {
             </button>
           ))}
         </div>
-        <div className="mt-14 flex flex-col items-center text-center">
-          <p className="text-[20px] font-semibold text-[#3D4653]">{isCourse ? "Pass a Course Exam" : "Pass a Career Track Exam"}</p>
-          <p className="mt-2 text-[15px] text-[#545C69]">{isCourse ? "Get a Course Certificate after successfully completing an exam" : "Get a Career Track Certificate after passing the final exam of a track"}</p>
-          <Link href={isCourse ? "/admin/exams?tab=course" : "/admin/exams?tab=track"} className="mt-3 inline-flex items-center gap-2 text-[15px] font-semibold text-[#2563EB]">
-            {isCourse ? "Course exams" : "Career track exams"} <FiArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
+        {isCourse ? (
+          <div className="mt-8 space-y-4">
+            {certificateError ? <p role="alert" className="text-sm text-red-700">{certificateError}</p> : null}
+            {loadingCertificates ? <p role="status" className="text-sm text-[#748190]">Loading your certificates…</p> : null}
+            {!loadingCertificates && !certificates.length ? (
+              <div className="flex flex-col items-center py-10 text-center">
+                <p className="text-[20px] font-semibold text-[#3D4653]">No course certificates yet</p>
+                <p className="mt-2 text-[15px] text-[#545C69]">Complete the required course materials and pass its assessments to earn a certificate.</p>
+                <Link href="/admin/courses" className="mt-3 inline-flex items-center gap-2 text-[15px] font-semibold text-[#2563EB]">Browse courses <FiArrowRight className="h-4 w-4" /></Link>
+              </div>
+            ) : certificates.map((certificate) => (
+              <article key={certificate.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-sm">
+                <div>
+                  <h2 className="text-lg font-semibold text-[#0F172A]">{certificate.courseTitle}</h2>
+                  <p className="mt-1 text-sm text-[#545C69]">Awarded to {certificate.learnerName} on {new Date(certificate.issuedAt).toLocaleDateString()}</p>
+                  <p className="mt-1 text-xs text-[#748190]">Certificate ID: {certificate.id}</p>
+                </div>
+                <a href={`/api/me/certificates/${encodeURIComponent(certificate.id)}/download`} className="inline-flex h-10 items-center rounded-[5px] bg-[#2563EB] px-5 text-sm font-semibold text-white">Download certificate</a>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-14 flex flex-col items-center text-center">
+            <p className="text-[20px] font-semibold text-[#3D4653]">Pass a Career Track Exam</p>
+            <p className="mt-2 text-[15px] text-[#545C69]">Get a Career Track Certificate after passing the final exam of a track.</p>
+            <Link href="/admin/exams?tab=track" className="mt-3 inline-flex items-center gap-2 text-[15px] font-semibold text-[#2563EB]">Career track exams <FiArrowRight className="h-4 w-4" /></Link>
+          </div>
+        )}
       </PageContainer>
     </div>
   );

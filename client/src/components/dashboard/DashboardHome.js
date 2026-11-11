@@ -3,13 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { FiArrowRight, FiChevronLeft, FiChevronRight, FiEdit2, FiInfo, FiLock, FiSend, FiTarget, FiZap } from "react-icons/fi";
+import { FiArrowRight, FiChevronLeft, FiChevronRight, FiInfo, FiLock, FiSend, FiTarget, FiZap } from "react-icons/fi";
 import { DailyGoalModal, LearningPathWizard, useLearningPath } from "@/components/dashboard/AdminModals";
 import { CoinIcon, PageContainer } from "@/components/dashboard/DashboardShell";
 import { useStoredValue } from "@/lib/useStoredValue";
 import { useApiContent } from "@/lib/useApiContent";
 import useCurrentUser from "@/lib/useCurrentUser";
-import { ApiError, reportApiError, uploadProfileImage } from "@/lib/api";
+import ProfileAvatarControl from "@/components/dashboard/ProfileAvatarControl";
 
 const WEEK_DAYS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -133,45 +133,13 @@ export default function DashboardHome() {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [path, setPath] = useLearningPath();
   const [dailyGoal] = useStoredValue("skillvexa-admin-daily-goal", null);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-
-  async function changeAvatar(event) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5_000_000) {
-      reportApiError(new ApiError("Choose a JPG, PNG, or WebP image smaller than 5 MB.", 400, "INVALID_FILE"));
-      return;
-    }
-    setUploadingAvatar(true);
-    try {
-      const { user: updatedUser } = await uploadProfileImage(file);
-      window.dispatchEvent(new CustomEvent("skillvexa:user-updated", { detail: updatedUser }));
-    } catch (error) {
-      reportApiError(error);
-    } finally {
-      setUploadingAvatar(false);
-    }
-  }
   return (
     <PageContainer>
       <div className="grid gap-x-[30px] gap-y-8 lg:grid-cols-12">
         <section className="lg:col-span-7">
           <SectionTitle>My Profile</SectionTitle>
           <div className="flex min-h-[214px] items-center gap-5 rounded-[15px] bg-white px-6 py-7 shadow-[0_6px_20px_rgba(15,23,42,0.08)] sm:px-10">
-            <div className="relative shrink-0">
-              <span
-                className="grid h-[88px] w-[88px] place-items-center rounded-full bg-[linear-gradient(135deg,#2563EB_0%,#0F172A_100%)] bg-cover bg-center text-[30px] font-semibold text-white sm:h-[150px] sm:w-[150px] sm:text-[44px]"
-                style={user.avatarUrl ? { backgroundImage: `url("${user.avatarUrl}")` } : undefined}
-                aria-label={`${user.name}'s profile picture`}
-              >
-                {user.avatarUrl ? "" : user.initials}
-              </span>
-              <label aria-label="Edit profile picture" className="absolute bottom-2 right-2 grid h-8 w-8 cursor-pointer place-items-center rounded-full border-2 border-white bg-[#2563EB] text-white">
-                <FiEdit2 className={`h-3.5 w-3.5 ${uploadingAvatar ? "animate-pulse" : ""}`} />
-                <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingAvatar} onChange={changeAvatar} className="sr-only" />
-              </label>
-            </div>
+            <ProfileAvatarControl user={user} />
             <div className="min-w-0">
               <h5 className="truncate text-[22px] font-semibold text-[#0F172A] sm:text-[26px]">{user.name}</h5>
               <div className="mt-2 flex items-center gap-2.5 whitespace-nowrap text-[15px] text-[#0F172A] sm:text-[17px]">

@@ -17,7 +17,7 @@ function VideoPreview({ src, alt, isVideo = false, disableDownload = false, clas
             src={src}
             alt={alt}
             fill
-            unoptimized={src?.startsWith("/api/media/")}
+            unoptimized
             sizes="474px"
             className="object-cover"
           />
@@ -80,9 +80,13 @@ export default function CourseDetails({ course: initialCourse }) {
   const reviewCount = course.reviewCount ?? (typeof course.reviews !== "object" ? course.reviews : "");
   const studentReviews = Array.isArray(course.studentReviews) ? course.studentReviews : [];
   const certificates = course.certificates && typeof course.certificates === "object" ? course.certificates : {};
-  const enrolledCount = course.enrolled !== undefined && course.enrolled !== null && course.enrolled !== ""
+  const enrolledCount = typeof course.enrolled === "string" && course.enrolled.trim()
     ? course.enrolled
-    : course.learners !== undefined && course.learners !== null ? `${course.learners} learners enrolled` : "";
+    : typeof course.learners === "number"
+      ? `${course.learners.toLocaleString()} learners enrolled`
+      : typeof course.learners === "string" && course.learners.trim()
+        ? `${course.learners.trim()} learners enrolled`
+        : "";
   const hasRating = course.rating !== undefined && course.rating !== null && course.rating !== "";
   const hasReviewCount = reviewCount !== undefined && reviewCount !== null && reviewCount !== "";
   const accreditation = typeof course.accreditation === "string"
@@ -301,7 +305,7 @@ export default function CourseDetails({ course: initialCourse }) {
                   </h2>
                   <div className="mt-4 flex flex-col gap-6 sm:flex-row sm:items-center">
                     <div className="relative h-[168px] w-[170px] shrink-0 overflow-hidden rounded-xl">
-                      {instructor.image ? <Image src={instructor.image} alt={instructor.name || "Course instructor"} fill sizes="170px" className="object-cover" /> : null}
+                      {instructor.image ? <Image src={instructor.image} alt={instructor.name || "Course instructor"} fill unoptimized sizes="170px" className="object-cover" /> : null}
                     </div>
                     <div className="flex min-w-0 flex-1 flex-col gap-4">
                       <div>
@@ -523,8 +527,8 @@ export default function CourseDetails({ course: initialCourse }) {
               </Reveal>
               <Reveal>
                 <div className="relative mx-auto h-[360px] w-full max-w-[680px] sm:h-[430px]">
-                  {certificates.images?.[0] ? <Image src={certificates.images[0]} alt="Course certificate" width={498} height={354} className="absolute left-0 top-6 w-[72%] max-w-[498px] rounded-3xl shadow-[0_4px_19px_rgba(0,0,0,0.25)]" /> : null}
-                  {certificates.images?.[1] ? <Image src={certificates.images[1]} alt="Certificate preview" width={255} height={488} className="absolute right-0 top-0 w-[38%] max-w-[255px]" /> : null}
+                  {certificates.images?.[0] ? <Image src={certificates.images[0]} alt="Course certificate" width={498} height={354} unoptimized className="absolute left-0 top-6 w-[72%] max-w-[498px] rounded-3xl shadow-[0_4px_19px_rgba(0,0,0,0.25)]" /> : null}
+                  {certificates.images?.[1] ? <Image src={certificates.images[1]} alt="Certificate preview" width={255} height={488} unoptimized className="absolute right-0 top-0 w-[38%] max-w-[255px]" /> : null}
                 </div>
               </Reveal>
             </div>
@@ -604,7 +608,7 @@ export default function CourseDetails({ course: initialCourse }) {
                     <div className="flex items-center gap-4">
                       {review.image ? (
                         <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-full bg-[#F1F5F9]">
-                          <Image src={review.image} alt={review.name || "Course learner"} fill sizes="56px" className="object-cover" />
+                          <Image src={review.image} alt={review.name || "Course learner"} fill unoptimized sizes="56px" className="object-cover" />
                         </div>
                       ) : null}
                       <div>

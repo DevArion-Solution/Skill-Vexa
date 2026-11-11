@@ -26,6 +26,238 @@ function Feedback({ error, message }) {
   return null;
 }
 
+function setValueAtPath(source, path, value) {
+  const result = structuredClone(source);
+  let current = result;
+  for (let index = 0; index < path.length - 1; index++) {
+    const key = path[index];
+    const nextKey = path[index + 1];
+    current[key] = typeof nextKey === "number"
+      ? (Array.isArray(current[key]) ? [...current[key]] : [])
+      : (current[key] && typeof current[key] === "object" ? { ...current[key] } : {});
+    current = current[key];
+  }
+  current[path.at(-1)] = value;
+  return result;
+}
+
+function inferredCourseProfile(courseTitle) {
+  const title = String(courseTitle || "New Course").trim() || "New Course";
+  const lower = title.toLowerCase();
+  if (/sql|database|postgres|data engineering/.test(lower)) {
+    return {
+      topic: "SQL & Data Engineering",
+      technology: "SQL and data workflows",
+      track: "Data Engineer",
+      difficulty: "Intermediate",
+      duration: "2-3 hours",
+      instructor: "SkillVexa Data Team",
+      overview: "This course introduces the core ideas, tools, and workflows needed to query, model, and analyze data with confidence.",
+      learnItems: [
+        "Write clear SQL queries to answer business questions.",
+        "Model data relationships and improve query performance.",
+        "Apply practical patterns to reporting and analysis work.",
+      ],
+    };
+  }
+  if (/ai|agent|llm|chatgpt|langchain|openai|machine learning/.test(lower)) {
+    return {
+      topic: "AI & Automation",
+      technology: "AI workflows and automation",
+      track: "AI Engineer",
+      difficulty: "Intermediate",
+      duration: "2-4 hours",
+      instructor: "SkillVexa AI Faculty",
+      overview: "This course breaks down practical AI workflows, tool selection, and delivery patterns so learners can build focused, useful solutions.",
+      learnItems: [
+        "Understand core AI concepts and popular workflows.",
+        "Design safe, realistic AI-powered tasks and prompts.",
+        "Apply AI helpers in business and productivity scenarios.",
+      ],
+    };
+  }
+  if (/excel|power bi|report|business/.test(lower)) {
+    return {
+      topic: "Business Analytics",
+      technology: "Reporting and analysis tools",
+      track: "Business Analyst",
+      difficulty: "Beginner",
+      duration: "1-2 hours",
+      instructor: "SkillVexa Business Faculty",
+      overview: "This course helps learners turn raw information into useful insights using accessible analytical workflows and business-ready reporting.",
+      learnItems: [
+        "Organize and clean data for decision-making.",
+        "Build straightforward dashboards and reports.",
+        "Communicate business insights clearly and confidently.",
+      ],
+    };
+  }
+  if (/python|tensorflow|opencv|ml|model/.test(lower)) {
+    return {
+      topic: "Python & Machine Learning",
+      technology: "Python and ML workflows",
+      track: "Data Scientist",
+      difficulty: "Intermediate",
+      duration: "3-4 hours",
+      instructor: "SkillVexa Data Science Faculty",
+      overview: "This course walks through the building blocks of Python-driven analysis and machine learning with simple, practical examples.",
+      learnItems: [
+        "Use Python to manipulate and explore data.",
+        "Build and test simple machine-learning workflows.",
+        "Evaluate model quality with practical decision checks.",
+      ],
+    };
+  }
+  if (/product|strategy|management|agile|scrum|communication/.test(lower)) {
+    return {
+      topic: "Product & Leadership",
+      technology: "Strategy and execution",
+      track: "Product Professional",
+      difficulty: "Beginner",
+      duration: "1-3 hours",
+      instructor: "SkillVexa Leadership Faculty",
+      overview: "This course focuses on practical decision-making, planning, and communication habits used in modern product and team environments.",
+      learnItems: [
+        "Structure work using clear goals and milestones.",
+        "Apply simple planning and delivery practices.",
+        "Communicate outcomes effectively with stakeholders.",
+      ],
+    };
+  }
+  return {
+    topic: "Skills & Professional Growth",
+    technology: "Practical digital skills",
+    track: "Career Growth",
+    difficulty: "Beginner",
+    duration: "2 hours",
+    instructor: "SkillVexa Faculty",
+    overview: "This course introduces a practical, career-focused learning path with clear examples and a simple workflow that learners can use immediately.",
+    learnItems: [
+      "Understand the core concepts behind the topic.",
+      "Apply the workflow in a realistic task or business scenario.",
+      "Build confidence with focused practice and review.",
+    ],
+  };
+}
+
+function buildCourseDemoData(courseTitle = "New Course", existingData = {}) {
+  const safeTitle = String(courseTitle || "New Course").trim() || "New Course";
+  const profile = inferredCourseProfile(safeTitle);
+  const difficulty = existingData.difficulty || existingData.level || profile.difficulty;
+  const overviewParagraphs = Array.isArray(existingData.overviewParagraphs) && existingData.overviewParagraphs.length
+    ? existingData.overviewParagraphs
+    : [profile.overview, `This ${safeTitle} course is designed for learners who want a clear and practical path to build core skills with real-world examples.`];
+  const learnItems = Array.isArray(existingData.learnItems) && existingData.learnItems.length
+    ? existingData.learnItems
+    : profile.learnItems;
+  const topics = Array.isArray(existingData.topics) && existingData.topics.length
+    ? existingData.topics
+    : [profile.topic, "Practical Applications", "Career Skills", "Hands-on Practice"];
+  const languageList = Array.isArray(existingData.languages) && existingData.languages.length
+    ? existingData.languages
+    : ["English", "Urdu", "Hindi"];
+  const instructors = Array.isArray(existingData.instructors) && existingData.instructors.length
+    ? existingData.instructors
+    : [profile.instructor];
+  const curriculumItems = [
+    {
+      id: `lesson-${safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-intro`,
+      type: "lesson",
+      title: `Welcome to ${safeTitle}`,
+      description: "A short introduction to the main topic, learning goals, and practical outcomes of this course.",
+      durationMinutes: 12,
+      content: `In this introductory lesson, learners will get a simple overview of ${safeTitle}, the key concepts involved, and the workflow they will apply throughout the course.`,
+    },
+    {
+      id: `exercise-${safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-intro`,
+      type: "exercise",
+      title: "Practice exercise",
+      instructions: `Apply the core ideas in ${safeTitle} by completing a short activity that demonstrates the concept in a realistic scenario.`,
+      submissionType: "text",
+      maximumMarks: 100,
+      passingMarks: 60,
+      evaluationCriteria: [
+        "Explain the idea clearly using simple examples.",
+        "Apply the concept to a realistic workflow.",
+      ],
+      resources: [],
+    },
+    {
+      id: `quiz-${safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-intro`,
+      type: "quiz",
+      title: "Quick knowledge check",
+      questions: [{
+        question: `Which of the following best matches the goal of ${safeTitle}?`,
+        options: [
+          "Strengthen the core concept with practical examples and guided exercises.",
+          "Skip hands-on practice and focus only on theory.",
+          "Replace real learning with memorization alone.",
+        ],
+        answer: 0,
+        explanation: "The course emphasizes clear understanding, practical examples, and guided practice so learners can apply the concept confidently.",
+      }],
+    },
+  ];
+
+  return {
+    image: existingData.image || "",
+    headline: safeTitle,
+    heroDescription: existingData.heroDescription || `${profile.overview} It is designed for learners who want practical insight and a clear path to apply the skill with confidence.`,
+    description: existingData.description || `A practical course on ${safeTitle} for learners who want a clear, hands-on approach to building useful professional skills.`,
+    duration: existingData.duration || profile.duration,
+    difficulty,
+    level: existingData.level || difficulty,
+    rating: existingData.rating ?? "4.8",
+    reviewCount: existingData.reviewCount ?? existingData.reviews ?? 320,
+    learners: existingData.learners ?? "2,500",
+    enrolled: existingData.enrolled || "2,500 learners enrolled",
+    topic: existingData.topic || profile.topic,
+    technology: existingData.technology || profile.technology,
+    track: existingData.track || profile.track,
+    tags: Array.isArray(existingData.tags) && existingData.tags.length ? existingData.tags : [{ label: "POPULAR", tone: "blue" }, { label: "ONLINE COURSE", tone: "muted" }],
+    badge: existingData.badge || { label: "Popular", variant: "bestseller" },
+    languages: languageList,
+    instructors,
+    overviewParagraphs,
+    learnItems,
+    topics,
+    curriculumIntro: `This ${safeTitle} course gives learners a clear and practical foundation using a simple structure, guided examples, and a short hands-on activity.`,
+    curriculum: [{
+      number: 1,
+      title: "Introduction",
+      description: "Start with the core idea, the learning goal, and a quick practice activity.",
+      items: curriculumItems,
+    }],
+    certificates: existingData.certificates || {
+      heading: "Certificate of Completion",
+      paragraphs: [
+        "Complete the course, finish the short practice activity, and confirm the learning outcomes with a final quick check.",
+        "Earn a certificate that demonstrates practical understanding and a clear completion path.",
+      ],
+      images: [],
+    },
+    howItWorks: existingData.howItWorks || {
+      heading: "How It Works",
+      tabs: [
+        { id: "lesson", label: "Lesson", title: "Learn the basics", body: "Start with the main idea, topic flow, and practical context for the skill.", image: "" },
+        { id: "exercise", label: "Exercise", title: "Practice it", body: "Apply what you learned in a short exercise designed to reinforce the concept.", image: "" },
+        { id: "quiz", label: "Quiz", title: "Check your understanding", body: "Confirm your learning with a brief quick-check and a simple recap of the main takeaways.", image: "" },
+      ],
+    },
+    materials: Array.isArray(existingData.materials) ? existingData.materials : [],
+  };
+}
+
+function safeJsonParse(value) {
+  if (!value) return {};
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 function SiteSettings() {
   const [record, setRecord] = useState(null);
   const [emails, setEmails] = useState([]);
@@ -205,10 +437,12 @@ function ContentManager() {
   }, [load]);
 
   function reset() {
+    const starterTitle = "New Course";
+    const starterSlug = "new-course";
     setSelected(null);
-    setSlug("");
-    setTitle("");
-    setData("{}");
+    setSlug(starterSlug);
+    setTitle(starterTitle);
+    setData(JSON.stringify(buildCourseDemoData(starterTitle), null, 2));
     setPublished(true);
     setAccessLevel("free");
     setMessage("");
@@ -276,16 +510,12 @@ function ContentManager() {
     await load();
   }
 
-  async function uploadMedia({ file, itemId = "", setCourseImage = false, imageOnly = false } = {}) {
-    if (!selected) {
-      setError("Save the course before uploading its materials.");
-      return;
-    }
+  async function uploadMedia({ file, itemId = "", sectionId = "", setCourseImage = false, disableDownload = false, imageOnly = false, imagePath = [] } = {}) {
     if (!(file instanceof File)) {
       setError("Choose a file to upload.");
       return;
     }
-    if (hasUnsavedCourseChanges) {
+    if (selected && hasUnsavedCourseChanges) {
       setError("Save your course changes before uploading or removing files.");
       return;
     }
@@ -307,10 +537,33 @@ function ContentManager() {
     setError("");
     setMessage("");
     try {
-      const basePath = `/api/admin/content/${encodeURIComponent(type)}/${encodeURIComponent(selected)}/media`;
+      let courseSlug = selected;
+      if (!courseSlug) {
+        let parsed;
+        try {
+          parsed = JSON.parse(data);
+        } catch {
+          throw new Error("Course data must be valid JSON before uploading an image.");
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("Course data must be a JSON object before uploading an image.");
+        }
+        const { item } = await apiRequest(`/api/admin/content/${encodeURIComponent(type)}`, {
+          method: "POST",
+          body: JSON.stringify({ slug, title, data: parsed, published, accessLevel }),
+        });
+        courseSlug = item.slug;
+        setSelected(courseSlug);
+        setSlug(courseSlug);
+        setData(JSON.stringify(item.data, null, 2));
+        setHasUnsavedCourseChanges(false);
+        notifyApiContentChanged(type);
+        await load();
+      }
+      const basePath = `/api/admin/content/${encodeURIComponent(type)}/${encodeURIComponent(courseSlug)}/media`;
       const { cloudName, apiKey, folder } = await apiRequest(`${basePath}/upload-config`);
       const timestamp = Math.floor(Date.now() / 1000);
-      const publicId = `${folder}/${crypto.randomUUID()}`;
+      const publicId = crypto.randomUUID();
       const paramsToSign = { folder, public_id: publicId, timestamp };
       const { signature } = await apiRequest(`${basePath}/signature`, {
         method: "POST",
@@ -337,16 +590,26 @@ function ContentManager() {
       if (!uploadResponse.ok || typeof cloudAsset?.public_id !== "string") {
         throw new Error(cloudAsset?.error?.message || "Cloudinary could not upload this file.");
       }
-      const { data: updatedData } = await apiRequest(`${basePath}/complete`, {
+      const { data: completedData, asset } = await apiRequest(`${basePath}/complete`, {
         method: "POST",
         body: JSON.stringify({
           publicId: cloudAsset.public_id,
           resourceType: cloudAsset.resource_type,
           itemId,
+          sectionId,
           setCourseImage,
           disableDownload: disableDownload && resourceType === "video",
         }),
       });
+      let updatedData = completedData;
+      if (Array.isArray(imagePath) && imagePath.length) {
+        updatedData = setValueAtPath(updatedData, imagePath, asset.url);
+        const { item } = await apiRequest(`/api/admin/content/${encodeURIComponent(type)}/${encodeURIComponent(courseSlug)}`, {
+          method: "PUT",
+          body: JSON.stringify({ title, data: updatedData, published, accessLevel }),
+        });
+        updatedData = item.data;
+      }
       setData(JSON.stringify(updatedData, null, 2));
       notifyApiContentChanged(type);
       setMessage("File uploaded securely to Cloudinary.");
@@ -461,14 +724,31 @@ function ContentManager() {
             <h3 className="text-sm font-semibold text-[#0F172A]">Record identity</h3>
             <p className="mt-1 text-xs text-[#748190]">Set the URL identifier and the title shown to visitors.</p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className={`grid gap-4 ${["course", "public-course"].includes(type) ? "sm:grid-cols-1" : "sm:grid-cols-2"}`}>
             <label className="block text-sm font-medium">Slug
               <input required value={slug} onChange={(event) => { setSlug(event.target.value); setHasUnsavedCourseChanges(true); }} disabled={Boolean(selected)} pattern="[A-Za-z0-9][A-Za-z0-9._-]*" maxLength={180} className={`${field} mt-2 disabled:bg-[#F3F5F8]`} />
               <span className="mt-1.5 block text-xs font-normal text-[#748190]">Letters, numbers, dots, underscores, and hyphens.</span>
             </label>
-            <label className="block text-sm font-medium">Title
-              <input required value={title} onChange={(event) => { setTitle(event.target.value); setHasUnsavedCourseChanges(true); }} maxLength={240} className={`${field} mt-2`} />
-            </label>
+            {!(["course", "public-course"].includes(type)) ? (
+              <label className="block text-sm font-medium">Title
+                <input required value={title} onChange={(event) => {
+                  const nextTitle = event.target.value;
+                  setTitle(nextTitle);
+                  setHasUnsavedCourseChanges(true);
+                  if (!selected) {
+                    const slugFromTitle = nextTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "new-course";
+                    setSlug(slugFromTitle);
+                    const currentDraft = safeJsonParse(data);
+                    const nextDraft = {
+                      ...currentDraft,
+                      ...buildCourseDemoData(nextTitle || "New Course", currentDraft),
+                      headline: nextTitle || "New Course",
+                    };
+                    setData(JSON.stringify(nextDraft, null, 2));
+                  }
+                }} maxLength={240} className={`${field} mt-2`} />
+              </label>
+            ) : null}
           </div>
         </section>
         {["course", "public-course"].includes(type) ? (
@@ -476,6 +756,22 @@ function ContentManager() {
             <CourseDataEditor
               key={`${type}-${selected || "new"}`}
               value={parsedData}
+              title={title}
+              onTitleChange={(nextTitle) => {
+                setTitle(nextTitle);
+                setHasUnsavedCourseChanges(true);
+                if (!selected) {
+                  const slugFromTitle = nextTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "new-course";
+                  setSlug(slugFromTitle);
+                  const currentDraft = safeJsonParse(data);
+                  const nextDraft = {
+                    ...currentDraft,
+                    ...buildCourseDemoData(nextTitle || "New Course", currentDraft),
+                    headline: nextTitle || "New Course",
+                  };
+                  setData(JSON.stringify(nextDraft, null, 2));
+                }
+              }}
               onChange={(nextData) => {
                 setData(JSON.stringify(nextData, null, 2));
                 setHasUnsavedCourseChanges(true);
@@ -521,7 +817,7 @@ function ContentManager() {
           </div>
         </section>
         <div className="flex flex-wrap gap-3 border-t border-[#EEF0F3] pt-5">
-          <button type="submit" disabled={saving} className="h-10 rounded-[5px] bg-[#2563EB] px-6 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving…" : selected ? "Save changes" : "Create record"}</button>
+          <button type="submit" disabled={saving || uploadingMedia} className="h-10 rounded-[5px] bg-[#2563EB] px-6 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving…" : selected ? "Save changes" : "Create record"}</button>
           {selected ? <button type="button" onClick={reset} className="h-10 rounded-[5px] border border-[#D5D9DF] px-5 text-sm">Cancel edit</button> : null}
         </div>
       </form>
@@ -531,11 +827,16 @@ function ContentManager() {
 
 function UserManager() {
   const [users, setUsers] = useState([]);
+  const [userNames, setUserNames] = useState({});
+  const [newUser, setNewUser] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [busy, setBusy] = useState("");
   const load = useCallback(async () => {
     try {
-      setUsers((await apiRequest("/api/admin/users?limit=200")).items);
+      const items = (await apiRequest("/api/admin/users?limit=200")).items;
+      setUsers(items);
+      setUserNames((names) => Object.fromEntries(items.map((user) => [user.id, names[user.id] ?? user.name])));
       setError("");
     } catch (requestError) {
       setError(requestError.message);
@@ -551,6 +852,28 @@ function UserManager() {
     setError("");
     try {
       await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+      if (patch.name) setUserNames((names) => ({ ...names, [user.id]: patch.name }));
+      await load();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy("");
+    }
+  }
+  async function create(event) {
+    event.preventDefault();
+    setBusy("new");
+    setError("");
+    setMessage("");
+    try {
+      const result = await apiRequest("/api/admin/users", {
+        method: "POST",
+        body: JSON.stringify(newUser),
+      });
+      setNewUser({ name: "", email: "", password: "" });
+      setMessage(result.verificationEmailSent
+        ? `Account created for ${result.user.email}. A verification email was sent.`
+        : `Account created for ${result.user.email}, but the verification email could not be sent.`);
       await load();
     } catch (requestError) {
       setError(requestError.message);
@@ -574,12 +897,19 @@ function UserManager() {
 
   return <section className={panel}>
     <h2 className="text-lg font-semibold">User accounts</h2>
-    <p className="mt-1 text-sm text-[#748190]">Review accounts, promote administrators, or remove accounts. Your own account cannot be deleted here.</p>
+    <p className="mt-1 text-sm text-[#748190]">Create and update learner profiles, promote administrators, or remove accounts. New accounts must verify their email.</p>
     <Feedback error={error} />
+    {message ? <p role="status" className="mt-3 text-sm text-green-700">{message}</p> : null}
+    <form onSubmit={create} className="mt-4 grid gap-3 rounded-lg bg-[#F8FAFC] p-4 sm:grid-cols-2">
+      <label className="text-sm font-medium">Full name<input required minLength={2} maxLength={100} value={newUser.name} onChange={(event) => setNewUser({ ...newUser, name: event.target.value })} className={`${field} mt-2`} /></label>
+      <label className="text-sm font-medium">Email<input required type="email" value={newUser.email} onChange={(event) => setNewUser({ ...newUser, email: event.target.value })} className={`${field} mt-2`} /></label>
+      <label className="text-sm font-medium">Temporary password<input required type="password" minLength={12} maxLength={128} value={newUser.password} onChange={(event) => setNewUser({ ...newUser, password: event.target.value })} className={`${field} mt-2`} /><span className="mt-1 block text-xs font-normal text-[#748190]">Share this securely with the new user; they can change it in settings.</span></label>
+      <div className="flex items-end"><button type="submit" disabled={busy !== ""} className="h-10 rounded-[5px] bg-[#2563EB] px-5 text-sm font-semibold text-white disabled:opacity-50">{busy === "new" ? "Creating…" : "Create learner account"}</button></div>
+    </form>
     <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm">
       <thead><tr className="border-b text-xs uppercase text-[#748190]"><th className="py-3">User</th><th>Email</th><th>Verification</th><th>Role</th><th /></tr></thead>
       <tbody>{users.map((user) => <tr key={user.id} className="border-b border-[#EEF0F3]">
-        <td className="py-3 font-medium">{user.name}</td><td>{user.email}</td><td>{user.email_verified_at ? "Verified" : "Pending"}</td>
+        <td className="py-3"><div className="flex items-center gap-2"><input aria-label={`Name for ${user.email}`} value={userNames[user.id] || ""} onChange={(event) => setUserNames((names) => ({ ...names, [user.id]: event.target.value }))} className="w-40 rounded border border-[#D5D9DF] px-2 py-1 font-medium" /><button type="button" disabled={busy === user.id || userNames[user.id] === user.name} onClick={() => update(user, { name: userNames[user.id] })} className="text-xs font-semibold text-[#2563EB] disabled:opacity-40">Save</button></div></td><td>{user.email}</td><td>{user.email_verified_at ? "Verified" : "Pending"}</td>
         <td><select disabled={busy === user.id} value={user.role} onChange={(event) => update(user, { role: event.target.value })} className="rounded border border-[#D5D9DF] px-2 py-1"><option value="student">Student</option><option value="admin">Admin</option></select></td>
         <td className="text-right"><button type="button" disabled={busy === user.id} onClick={() => remove(user)} className="text-xs font-medium text-red-700 disabled:opacity-50">Delete</button></td>
       </tr>)}</tbody>
