@@ -160,14 +160,14 @@ export function CoinIcon({ className = "h-[18px] w-[16px]" }) {
 function PlatformSwitch() {
   const [platform, setPlatform] = useState("Data Science");
   return (
-    <div className="flex h-9 items-center rounded-full bg-white/10 p-1 text-[12px] font-medium">
+    <div className="flex h-9 w-max shrink-0 items-center rounded-full bg-white/10 p-1 text-[12px] font-medium">
       {["Data Science", "Finance"].map((name) => (
         <button
           key={name}
           type="button"
           onClick={() => setPlatform(name)}
           aria-pressed={platform === name}
-          className={`h-7 rounded-full px-3 transition-colors ${platform === name ? "bg-[#2563EB] text-white" : "text-white/60 hover:text-white"}`}
+          className={`flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 leading-none transition-colors ${platform === name ? "bg-[#2563EB] text-white" : "text-white/60 hover:text-white"}`}
         >
           {name}
         </button>
